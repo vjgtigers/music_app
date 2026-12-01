@@ -1,0 +1,182 @@
+import Combine
+import CoreLocation
+import UIKit
+
+@MainActor
+final class RideRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published private(set) var activeRide: MotorcycleRide?
+    @Published private(set) var rides: [MotorcycleRide] = []
+    @Published private(set) var isStarting = false
+    @Published private(set) var locationIssue: String?
+    @Published private(set) var storageIssue: String?
+
+    private let manager = CLLocationManager()
+    private var store: RideFiles?
+    private var unsaved: [UUID: MotorcycleRide] = [:]
+    private var lastSave = ContinuousClock.now
+
+    override init() {
+        super.init()
+        do {
+            let store = try RideFiles()
+            self.store = store
+            let archive = try store.load()
+            rides = archive.rides.sorted { $0.startedAt > $1.startedAt }
+            if archive.unreadable { storageIssue = "Some saved rides couldn’t be opened." }
+        } catch {
+            storageIssue = "Couldn’t open ride history. Check your available device storage."
+        }
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.activityType = .automotiveNavigation
+        manager.pausesLocationUpdatesAutomatically = false
+    }
+
+    func start() {
+        guard activeRide == nil, !isStarting else { return }
+        isStarting = true
+        locationIssue = nil
+        if manager.authorizationStatus == .notDetermined {
+            manager.requestWhenInUseAuthorization()
+        } else {
+            applyAuthorization()
+        }
+    }
+
+    func finish() {
+        guard var ride = activeRide else { return }
+        manager.stopUpdatingLocation()
+        manager.allowsBackgroundLocationUpdates = false
+        manager.showsBackgroundLocationIndicator = false
+        ride.endedAt = max(.now, ride.lastRecordedAt)
+        activeRide = nil
+        rides.insert(ride, at: 0)
+        persist(ride)
+    }
+
+    func cancelStart() { isStarting = false }
+
+    func checkpoint() {
+        if let activeRide { unsaved[activeRide.id] = activeRide }
+        for ride in Array(unsaved.values) { persist(ride) }
+    }
+
+    func becameActive() {
+        applyAuthorization()
+        checkpoint()
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        applyAuthorization()
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard var ride = activeRide else { return }
+        let awaitingFirstFix = ride.points.isEmpty
+        var accepted = false
+        for location in locations {
+            let speed = (0...4).contains(location.speedAccuracy) && location.speed >= 0 ? location.speed : nil
+            let point = RidePoint(time: location.timestamp, latitude: location.coordinate.latitude,
+                                  longitude: location.coordinate.longitude, horizontalAccuracy: location.horizontalAccuracy,
+                                  speed: speed)
+            if ride.append(point) { accepted = true }
+        }
+        guard accepted else { return }
+        activeRide = ride
+        locationIssue = nil
+        if awaitingFirstFix || lastSave.duration(to: .now) >= .seconds(10) { persist(ride) }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard activeRide != nil else { return }
+        if (error as? CLError)?.code == .denied {
+            finish()
+            locationIssue = "Location access ended during the ride."
+        } else {
+            locationIssue = "Waiting for GPS. Recording will continue when a fix is available."
+        }
+    }
+
+    private func applyAuthorization() {
+        let authorized = manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse
+        if activeRide != nil {
+            if !authorized || manager.accuracyAuthorization != .fullAccuracy {
+                finish()
+                locationIssue = "Precise Location access ended during the ride."
+            }
+            return
+        }
+        guard isStarting, manager.authorizationStatus != .notDetermined else { return }
+        guard authorized else {
+            isStarting = false
+            locationIssue = "Allow location access while using Needle Log to record a ride."
+            return
+        }
+        guard manager.accuracyAuthorization == .fullAccuracy else {
+            isStarting = false
+            locationIssue = "Turn on Precise Location for Needle Log to record your route."
+            return
+        }
+        // Foreground start keeps this explicit session eligible for background location delivery.
+        guard UIApplication.shared.applicationState == .active else { return }
+        isStarting = false
+        let ride = MotorcycleRide()
+        do {
+            guard let store else { throw CocoaError(.fileWriteUnknown) }
+            try store.save(ride)
+        } catch {
+            storageIssue = "Couldn’t start a saved ride. Check available device storage."
+            return
+        }
+        lastSave = .now
+        activeRide = ride
+        manager.allowsBackgroundLocationUpdates = true
+        manager.showsBackgroundLocationIndicator = true
+        manager.startUpdatingLocation()
+    }
+
+    private func persist(_ ride: MotorcycleRide) {
+        do {
+            guard let store else { throw CocoaError(.fileWriteUnknown) }
+            try store.save(ride)
+            lastSave = .now
+            unsaved.removeValue(forKey: ride.id)
+            if unsaved.isEmpty { storageIssue = nil }
+        } catch {
+            unsaved[ride.id] = ride
+            storageIssue = "Ride data couldn’t be saved. Check available device storage."
+        }
+    }
+}
+
+private struct RideFiles {
+    private let folder: URL
+
+    init() throws {
+        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                   appropriateFor: nil, create: true)
+        folder = support.appendingPathComponent("NeedleLog", isDirectory: true).appendingPathComponent("Rides", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    func load() throws -> (rides: [MotorcycleRide], unreadable: Bool) {
+        let urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
+                                                               options: .skipsHiddenFiles)
+        let decoder = JSONDecoder()
+        var rides: [MotorcycleRide] = []
+        var unreadable = false
+        for url in urls where url.pathExtension == "json" {
+            do {
+                rides.append(try decoder.decode(MotorcycleRide.self, from: Data(contentsOf: url)))
+            } catch {
+                unreadable = true
+            }
+        }
+        return (rides, unreadable)
+    }
+
+    func save(_ ride: MotorcycleRide) throws {
+        let url = folder.appendingPathComponent(ride.id.uuidString).appendingPathExtension("json")
+        try JSONEncoder().encode(ride).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
