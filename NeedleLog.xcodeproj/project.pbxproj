@@ -27,6 +27,7 @@
 		A10000000000000000000219 /* RidesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000120 /* RidesView.swift */; };
 		A10000000000000000000220 /* RoadComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000121 /* RoadComparison.swift */; };
 		A10000000000000000000221 /* RideDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000122 /* RideDemo.swift */; };
+		A10000000000000000000222 /* RideReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000123 /* RideReplay.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -52,6 +53,7 @@
 		A10000000000000000000120 /* RidesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RidesView.swift; sourceTree = "<group>"; };
 		A10000000000000000000121 /* RoadComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadComparison.swift; sourceTree = "<group>"; };
 		A10000000000000000000122 /* RideDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideDemo.swift; sourceTree = "<group>"; };
+		A10000000000000000000123 /* RideReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideReplay.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -92,6 +94,7 @@
 				A10000000000000000000120 /* RidesView.swift */,
 				A10000000000000000000121 /* RoadComparison.swift */,
 				A10000000000000000000122 /* RideDemo.swift */,
+				A10000000000000000000123 /* RideReplay.swift */,
 				A10000000000000000000115 /* DriveView.swift */,
 				A10000000000000000000113 /* GoogleDriveConnection.swift */,
 				A10000000000000000000112 /* GoogleDriveAPI.swift */,
@@ -189,6 +192,7 @@
 				A10000000000000000000219 /* RidesView.swift in Sources */,
 				A10000000000000000000220 /* RoadComparison.swift in Sources */,
 				A10000000000000000000221 /* RideDemo.swift in Sources */,
+				A10000000000000000000222 /* RideReplay.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
