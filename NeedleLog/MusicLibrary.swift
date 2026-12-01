@@ -80,7 +80,7 @@ final class MusicLibrary: ObservableObject {
     }
 
     func record(_ play: ListeningPlay, for track: Track) {
-        guard play.secondsListened > 0 else { return }
+        guard play.isRecordable else { return }
         var updated = snapshot
         if track.driveSource != nil {
             if let index = updated.tracks.firstIndex(where: { $0.id == track.id }) {

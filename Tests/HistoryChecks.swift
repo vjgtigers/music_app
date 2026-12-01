@@ -8,34 +8,66 @@ struct HistoryChecks {
             artist: "=Example", album: nil, duration: 100
         )
         let date = Date(timeIntervalSince1970: 0)
+        func moment(_ seconds: TimeInterval) -> PlaybackMoment {
+            PlaybackMoment(date: date.addingTimeInterval(seconds), uptime: seconds)
+        }
         var library = LibrarySnapshot(tracks: [track])
-        var session = ListeningSession(trackID: track.id, startedAt: date)
+        var session = ListeningSession(trackID: track.id, duration: 100, position: 0, origin: .app, cause: .selection, at: moment(0))
+        library.record(session.snapshot)
+        precondition(library.plays.count == 1 && library.plays[0].startedAt == nil,
+                     "Record starting an item separately from audio playback")
 
-        library.record(session.play)
-        precondition(library.plays.isEmpty, "Starting without playback should not count")
+        session.setBuffering(true, at: moment(0))
+        session.observe(0, playing: true, at: moment(0.5))
+        session.observe(8, playing: true, at: moment(8.5))
+        let cancelled = UUID()
+        session.requestSeek(to: 60, id: cancelled, origin: .app, cause: .scrubber, at: moment(8.5))
+        let forward = UUID()
+        session.requestSeek(to: 50, id: forward, origin: .remote, cause: .scrubber, at: moment(8.75))
+        session.observe(50, playing: true, at: moment(9))
+        session.completeSeek(to: 50, finished: true, at: moment(9))
+        session.observe(55, playing: true, at: moment(14))
+        session.requestSeek(to: 6, id: UUID(), origin: .app, cause: .scrubber, at: moment(14))
+        session.completeSeek(to: 6, finished: true, at: moment(14.25))
+        session.observe(11, playing: true, at: moment(19.25))
+        session.pause(origin: .system, cause: .interrupted, at: moment(19.25))
+        session.requestResume(origin: .remote, at: moment(23.25))
+        session.observe(11, playing: true, at: moment(23.25))
+        session.requestSeek(to: 98, id: UUID(), origin: .app, cause: .scrubber, at: moment(24))
+        session.completeSeek(to: 98, finished: true, at: moment(24.25))
+        session.observe(100, playing: false, at: moment(26.25))
+        session.finish(cause: .finished, origin: .system, at: moment(26.25))
 
-        session.advance(to: 8)
-        library.record(session.play)
-        session.seek(to: 50)
-        session.advance(to: 55)
-        session.seek(to: 15)
-        session.advance(to: 20)
-        session.advance(to: 20)
-        session.advance(to: 0)
-        precondition(session.play.secondsListened == 18, "Count played segments, including rewinds and replays")
+        let play = session.snapshot
+        library.record(play)
+        let details = play.details!
+        let totals = details.totals
+        precondition(library.plays.count == 1 && play.secondsListened == 20, "Update the same play and count audio that moved")
+        precondition(play.startedAt == moment(0.5).date && totals.startupSeconds == 0.5, "Separate request and audio start")
+        precondition(play.reachedEnd && details.end?.cause == .finished && details.lastPosition == 100, "Record natural end")
+        precondition(totals.seekRequests == 4 && totals.forwardCount == 2 && totals.forwardSeconds == 129,
+                     "Ignore cancelled seeks in the forward distance")
+        precondition(totals.rewindCount == 1 && totals.rewindSeconds == 49, "Measure the actual rewind")
+        precondition(totals.pauseCount == 1 && totals.pausedSeconds == 4 && totals.bufferSeconds == 0.5,
+                     "Time interruptions and buffering independently")
+        precondition(totals.uniqueSeconds == 18 && details.segments.count == 4, "Merge repeated audio for coverage")
+        precondition(details.events.contains { $0.kind == .seekCancelled && $0.actionID == cancelled })
+        precondition(details.events.contains { $0.kind == .seekCompleted && $0.actionID == forward && $0.origin == .remote })
 
-        session.seek(to: 98)
-        session.finish(at: track.duration)
-        library.record(session.play)
-        precondition(library.plays.count == 1 && library.plays[0].secondsListened == 20,
-                     "A checkpoint should replace the same play")
-        precondition(library.plays[0].reachedEnd, "A clean finish should be recorded")
+        var skip = ListeningSession(trackID: track.id, duration: 100, position: 0, origin: .system, cause: .autoplay, at: moment(30))
+        skip.setBuffering(true, at: moment(30))
+        skip.finish(cause: .next, origin: .remote, at: moment(31))
+        library.record(skip.snapshot)
+        precondition(library.plays.count == 2 && play.id != skip.id, "Keep each selection or replay separate")
+        precondition(skip.snapshot.startedAt == nil && skip.snapshot.secondsListened == 0)
+        precondition(skip.snapshot.details?.end?.cause?.isSkip == true, "Log skips during loading")
 
-        var repeatPlay = ListeningSession(trackID: track.id, startedAt: date.addingTimeInterval(120))
-        repeatPlay.advance(to: 2)
-        library.record(repeatPlay.play)
-        precondition(library.plays.count == 2 && library.plays[0].id != library.plays[1].id,
-                     "Playing the same track again should create a new entry")
+        var jump = ListeningSession(trackID: track.id, duration: 100, position: 0, origin: .app, cause: .replay, at: moment(0))
+        jump.observe(2, playing: true, at: moment(2))
+        jump.observe(60, playing: true, at: moment(2.25))
+        jump.observe(61, playing: true, at: moment(3.25))
+        precondition(jump.snapshot.secondsListened == 3 && jump.snapshot.details?.segments.count == 2,
+                     "Exclude uncommanded jumps from listening time")
 
         let localData = try JSONEncoder().encode(library)
         precondition(!String(decoding: localData, as: UTF8.self).contains("driveSource"), "Older local tracks omit the Drive source")
@@ -45,19 +77,25 @@ struct HistoryChecks {
         let csv = String(decoding: library.historyCSV(), as: UTF8.self)
         let rows = csv.components(separatedBy: "\r\n")
         precondition(rows.count == 4 && rows.last == "", "Export one CSV row per play plus a header")
-        precondition(rows[1] == "\(repeatPlay.play.id.uuidString),\"'=Example\",\"\",\"Walk, Then \"\"Run\"\"\",1970-01-01T00:02:00.000Z,100.00,2.00,false",
-                     "Export the latest play first, with escaped tags and UTC timestamps")
-        precondition(rows[2].hasSuffix(",100.00,20.00,true"), "Export track length separately from time played")
+        precondition(rows[1].hasPrefix("\(skip.id.uuidString),\"'=Example\",\"\",\"Walk, Then \"\"Run\"\"\",,100.00,0.00,false,"),
+                     "Keep a missing start time blank and escape tags")
+        precondition(rows[2].contains(",1970-01-01T00:00:00.500Z,100.00,20.00,true,"), "Preserve the original summary columns")
+        let events = String(decoding: library.historyCSV(.events), as: UTF8.self)
+        precondition(events.contains(",system_controls,scrubber,8.000,50.000,42.000,0.250,\(forward.uuidString)"))
+        let segments = String(decoding: library.historyCSV(.segments), as: UTF8.self)
+        precondition(segments.contains(",50.000,55.000,5.000\r\n"))
 
         var streamed = track
         streamed.driveSource = DriveSource(accountID: "account", fileID: "song", mimeType: "audio/mp4")
         streamed.duration = 0
-        library.tracks = [streamed]
-        let streamedData = try JSONEncoder().encode(library)
+        let legacy = ListeningPlay(id: UUID(), trackID: streamed.id, startedAt: date, secondsListened: 2)
+        let legacyLibrary = LibrarySnapshot(tracks: [streamed], plays: [legacy])
+        let streamedData = try JSONEncoder().encode(legacyLibrary)
+        precondition(!String(decoding: streamedData, as: UTF8.self).contains("\"details\""))
         let restoredStream = try JSONDecoder().decode(LibrarySnapshot.self, from: streamedData)
-        precondition(restoredStream == library, "A Drive track must retain its source and plays across launches")
-        let streamedRow = String(decoding: library.historyCSV(), as: UTF8.self).components(separatedBy: "\r\n")[1]
-        precondition(streamedRow.hasSuffix(",,2.00,false"), "Omit the duration until the player knows it")
+        precondition(restoredStream == legacyLibrary, "Keep compatibility with earlier histories")
+        let streamedRow = String(decoding: restoredStream.historyCSV(), as: UTF8.self).components(separatedBy: "\r\n")[1]
+        precondition(streamedRow.contains(",,2.00,false,"), "Omit unknown duration")
 
         checkDriveRanges()
         print("Listening history and Drive range checks passed.")

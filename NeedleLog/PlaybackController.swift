@@ -21,7 +21,6 @@ final class PlaybackController: ObservableObject {
     private var queue: [Track] = []
     private var queueIndex = 0
     private var listeningSession: ListeningSession?
-    private var playbackAnchor: TimeInterval = 0
     private var pendingSeek: UUID?
     private var restartAtBeginning = false
     private var retryNeeded = false
@@ -35,6 +34,7 @@ final class PlaybackController: ObservableObject {
     private var commandTargets: [(MPRemoteCommand, Any)] = []
 
     var hasNext: Bool { queue.indices.contains(queueIndex + 1) }
+    var recordingPlayID: UUID? { listeningSession?.id }
 
     init(library: MusicLibrary, drive: GoogleDriveConnection) {
         self.library = library
@@ -61,51 +61,64 @@ final class PlaybackController: ObservableObject {
 
     func play(_ track: Track, in tracks: [Track]) {
         guard let index = tracks.firstIndex(where: { $0.id == track.id }) else { return }
-        start(at: index, in: tracks)
+        let sameTrack = track.id == currentTrack?.id || (track.driveSource != nil && track.driveSource == currentTrack?.driveSource)
+        start(at: index, in: tracks, cause: sameTrack ? .replay : .selection, origin: .app)
     }
 
-    func togglePlayback() {
-        if isPlaying { pause() } else { resume() }
+    func togglePlayback(origin: ListeningOrigin = .app) {
+        if isPlaying { pause(origin: origin) } else { resume(origin: origin) }
     }
 
-    func playNext() {
+    func playNext(origin: ListeningOrigin = .app) {
         guard hasNext else { return }
-        start(at: queueIndex + 1, in: queue)
+        start(at: queueIndex + 1, in: queue, cause: .next, origin: origin)
     }
 
-    func playPrevious() {
+    func playPrevious(origin: ListeningOrigin = .app) {
         if position > 3 || queueIndex == 0 {
-            seek(to: 0)
+            seek(to: 0, origin: origin, cause: .previous)
         } else {
-            start(at: queueIndex - 1, in: queue)
+            start(at: queueIndex - 1, in: queue, cause: .previous, origin: origin)
         }
     }
 
     func seek(to requestedPosition: TimeInterval) {
+        seek(to: requestedPosition, origin: .app, cause: .scrubber)
+    }
+
+    private func seek(to requestedPosition: TimeInterval, origin: ListeningOrigin, cause: ListeningCause?) {
         guard let item = audio.currentItem, item.status == .readyToPlay, requestedPosition.isFinite else { return }
-        captureProgress()
+        let moment = PlaybackMoment.now
+        captureProgress(at: moment)
         let nextPosition = min(max(requestedPosition, 0), duration)
         let seek = UUID()
+        if let cause {
+            if listeningSession == nil {
+                beginSession(at: playbackPosition ?? position, cause: .replay, origin: origin, moment: moment)
+            }
+            listeningSession?.requestSeek(to: nextPosition, id: seek, origin: origin, cause: cause, at: moment)
+        }
         pendingSeek = seek
         restartAtBeginning = false
         audio.pause()
         item.cancelPendingSeeks()
         position = nextPosition
         let time = CMTime(seconds: nextPosition, preferredTimescale: 600)
-        audio.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.completeSeek(seek) }
+        audio.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+            Task { @MainActor [weak self] in self?.completeSeek(seek, finished: finished) }
         }
+        saveProgress()
         updatePlayerState()
     }
 
     func checkpoint() {
-        captureProgress()
+        captureProgress(at: .now)
         saveProgress()
     }
 
     func stopDrivePlayback() {
         guard currentTrack?.driveSource != nil else { return }
-        detachItem()
+        detachItem(cause: .signedOut, origin: .app)
         queue = []
         queueIndex = 0
         currentTrack = nil
@@ -117,7 +130,8 @@ final class PlaybackController: ObservableObject {
         updateNowPlaying()
     }
 
-    private func start(at index: Int, in tracks: [Track]) {
+    private func start(at index: Int, in tracks: [Track], cause: ListeningCause, origin: ListeningOrigin) {
+        let requested = PlaybackMoment.now
         let selected = tracks[index]
         let asset: AVURLAsset
         let loader: DriveResourceLoader?
@@ -139,13 +153,12 @@ final class PlaybackController: ObservableObject {
             return
         }
 
-        detachItem()
+        detachItem(cause: cause, origin: origin)
         let track = library.resolve(selected)
         queue = tracks
         queueIndex = index
         currentTrack = track
         position = 0
-        playbackAnchor = 0
         duration = track.duration
         restartAtBeginning = false
         retryNeeded = false
@@ -154,13 +167,21 @@ final class PlaybackController: ObservableObject {
         let item = AVPlayerItem(asset: asset)
         audio.replaceCurrentItem(with: item)
         observe(item)
-        resume()
+        beginSession(at: 0, cause: cause, origin: origin, moment: requested)
+        resume(origin: origin)
     }
 
-    private func resume() {
+    private func beginSession(at position: TimeInterval, cause: ListeningCause, origin: ListeningOrigin, moment: PlaybackMoment) {
+        guard let currentTrack else { return }
+        listeningSession = ListeningSession(trackID: currentTrack.id, duration: duration, position: position,
+                                            origin: origin, cause: cause, at: moment)
+        saveProgress()
+    }
+
+    private func resume(origin: ListeningOrigin) {
         guard let item = audio.currentItem, let currentTrack, !isPlaying else { return }
         if retryNeeded {
-            start(at: queueIndex, in: queue)
+            start(at: queueIndex, in: queue, cause: .retry, origin: origin)
             return
         }
         if item.status == .failed {
@@ -173,32 +194,38 @@ final class PlaybackController: ObservableObject {
             try audioSession.setActive(true)
             isPlaying = true
             if restartAtBeginning {
-                seek(to: 0)
-            } else if pendingSeek == nil {
-                audio.play()
+                beginSession(at: 0, cause: .replay, origin: origin, moment: .now)
+                seek(to: 0, origin: origin, cause: nil)
+            } else {
+                listeningSession?.requestResume(origin: origin, at: .now)
+                saveProgress()
+                if pendingSeek == nil { audio.play() }
             }
         } catch {
+            endPlayback(item, reachedEnd: false)
             playbackIssue = "Couldn’t start audio playback for \(currentTrack.title)."
-            releaseAudioSession()
         }
         updatePlayerState()
     }
 
-    private func pause() {
+    private func pause(origin: ListeningOrigin, cause: ListeningCause? = nil) {
         guard isPlaying else { return }
+        let moment = PlaybackMoment.now
         audio.pause()
-        captureProgress()
+        captureProgress(at: moment)
+        listeningSession?.pause(origin: origin, cause: cause, at: moment)
         isPlaying = false
         saveProgress()
         updatePlayerState()
     }
 
-    private func completeSeek(_ seek: UUID) {
+    private func completeSeek(_ seek: UUID, finished: Bool) {
         guard seek == pendingSeek else { return }
         pendingSeek = nil
-        if let playbackPosition { position = playbackPosition }
-        playbackAnchor = position
-        listeningSession?.seek(to: position)
+        let reported = playbackPosition
+        position = reported ?? listeningSession?.currentPosition ?? position
+        listeningSession?.completeSeek(to: position, finished: finished && reported != nil, at: .now)
+        saveProgress()
         if isPlaying { audio.play() }
         updatePlayerState()
     }
@@ -208,32 +235,26 @@ final class PlaybackController: ObservableObject {
         return seconds.isFinite && seconds >= 0 ? seconds : nil
     }
 
-    private func captureProgress(endingAt end: TimeInterval? = nil) {
-        guard isPlaying, !restartAtBeginning, pendingSeek == nil,
-              let currentTrack, let elapsed = end ?? playbackPosition else { return }
+    private func captureProgress(at moment: PlaybackMoment, endingAt end: TimeInterval? = nil) {
+        guard isPlaying, !restartAtBeginning, pendingSeek == nil, let elapsed = end ?? playbackPosition else { return }
         position = elapsed
-        if listeningSession == nil, elapsed > playbackAnchor || audio.timeControlStatus == .playing {
-            listeningSession = ListeningSession(trackID: currentTrack.id, position: playbackAnchor)
-            lastCheckpoint = -Double.infinity
-        }
-        listeningSession?.advance(to: position)
+        listeningSession?.observe(elapsed, playing: audio.timeControlStatus == .playing, at: moment)
     }
 
     private func saveProgress() {
-        if let play = listeningSession?.play, let currentTrack { library.record(play, for: currentTrack) }
+        if let play = listeningSession?.snapshot, let currentTrack { library.record(play, for: currentTrack) }
         library.savePendingPlays()
-        lastCheckpoint = ProcessInfo.processInfo.systemUptime
+        lastCheckpoint = PlaybackMoment.now.uptime
     }
 
     private func tick() {
         guard isPlaying else { return }
-        captureProgress()
-        if listeningSession != nil, ProcessInfo.processInfo.systemUptime - lastCheckpoint >= 10 { saveProgress() }
+        observeProgress()
     }
 
-    private func detachItem() {
+    private func detachItem(cause: ListeningCause, origin: ListeningOrigin) {
         audio.pause()
-        checkpoint()
+        finishSession(cause: cause, origin: origin)
         isPlaying = false
         listeningSession = nil
         pendingSeek = nil
@@ -277,6 +298,7 @@ final class PlaybackController: ObservableObject {
         if seconds.isFinite, seconds > 0, seconds != duration {
             duration = seconds
             currentTrack?.duration = seconds
+            listeningSession?.updateDuration(seconds)
         }
         if item.status == .readyToPlay, driveLoader != nil, tagTask == nil { loadDriveTags(item) }
         updatePlayerState()
@@ -301,27 +323,47 @@ final class PlaybackController: ObservableObject {
         guard item === audio.currentItem, !retryNeeded, !restartAtBeginning else { return }
         if reachedEnd && (!isPlaying || pendingSeek != nil) { return }
         audio.pause()
-        captureProgress(endingAt: reachedEnd && duration > 0 ? duration : nil)
-        if reachedEnd {
-            listeningSession?.finish(at: position)
-        } else {
+        finishSession(cause: reachedEnd ? .finished : .playbackError, origin: .system,
+                      endingAt: reachedEnd && duration > 0 ? duration : nil)
+        if !reachedEnd {
             retryNeeded = true
             pendingSeek = nil
             item.cancelPendingSeeks()
             playbackIssue = driveLoader?.failure?.localizedDescription ?? "The audio stopped before the end of the track."
             driveLoader?.invalidate()
         }
-        saveProgress()
-        listeningSession = nil
         isPlaying = false
         restartAtBeginning = reachedEnd
         updatePlayerState()
 
-        if reachedEnd && hasNext { playNext() } else { releaseAudioSession() }
+        if reachedEnd && hasNext {
+            start(at: queueIndex + 1, in: queue, cause: .autoplay, origin: .system)
+        } else {
+            releaseAudioSession()
+        }
+    }
+
+    private func finishSession(cause: ListeningCause, origin: ListeningOrigin, endingAt end: TimeInterval? = nil) {
+        let moment = PlaybackMoment.now
+        captureProgress(at: moment, endingAt: end)
+        listeningSession?.finish(cause: cause, origin: origin, at: moment)
+        saveProgress()
+        listeningSession = nil
+    }
+
+    private func observeProgress() {
+        let moment = PlaybackMoment.now
+        let previousCount = listeningSession?.eventCount
+        captureProgress(at: moment)
+        let waiting = isPlaying && pendingSeek == nil && audio.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        listeningSession?.setBuffering(waiting, at: moment)
+        if listeningSession?.eventCount != previousCount || (isPlaying && moment.uptime - lastCheckpoint >= 10) {
+            saveProgress()
+        }
     }
 
     private func updatePlayerState() {
-        captureProgress()
+        observeProgress()
         let buffering = isPlaying && (pendingSeek != nil || audio.timeControlStatus != .playing)
         if isBuffering != buffering { isBuffering = buffering }
         updateNowPlaying()
@@ -360,11 +402,11 @@ final class PlaybackController: ObservableObject {
     }
 
     private func registerSystemControls() {
-        register(commandCenter.playCommand) { $0.resume() }
-        register(commandCenter.pauseCommand) { $0.pause() }
-        register(commandCenter.togglePlayPauseCommand) { $0.togglePlayback() }
-        register(commandCenter.nextTrackCommand) { $0.playNext() }
-        register(commandCenter.previousTrackCommand) { $0.playPrevious() }
+        register(commandCenter.playCommand) { $0.resume(origin: .remote) }
+        register(commandCenter.pauseCommand) { $0.pause(origin: .remote) }
+        register(commandCenter.togglePlayPauseCommand) { $0.togglePlayback(origin: .remote) }
+        register(commandCenter.nextTrackCommand) { $0.playNext(origin: .remote) }
+        register(commandCenter.previousTrackCommand) { $0.playPrevious(origin: .remote) }
 
         let seekCommand = commandCenter.changePlaybackPositionCommand
         let target = seekCommand.addTarget { [weak self] event in
@@ -372,7 +414,7 @@ final class PlaybackController: ObservableObject {
                 return .commandFailed
             }
             let position = event.positionTime
-            Task { @MainActor in self.seek(to: position) }
+            Task { @MainActor in self.seek(to: position, origin: .remote, cause: .scrubber) }
             return .success
         }
         commandTargets.append((seekCommand, target))
@@ -396,7 +438,7 @@ final class PlaybackController: ObservableObject {
             guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else {
                 return
             }
-            Task { @MainActor [weak self] in self?.pause() }
+            Task { @MainActor [weak self] in self?.pause(origin: .system, cause: .interrupted) }
         })
 
         notificationTokens.append(center.addObserver(
@@ -405,7 +447,7 @@ final class PlaybackController: ObservableObject {
             guard note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else {
                 return
             }
-            Task { @MainActor [weak self] in self?.pause() }
+            Task { @MainActor [weak self] in self?.pause(origin: .system, cause: .routeLost) }
         })
     }
 }

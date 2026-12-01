@@ -5,10 +5,14 @@ Needle Log plays audio files from an offline library or Google Drive on iPhone. 
 - Import multiple audio files through Files and search songs by title, artist, or album.
 - In **Drive**, browse folders under My Drive and stream supported audio files in order. Drive tracks start playing as the player receives and buffers audio. They don’t add a downloaded copy to the offline library.
 - Play, pause, seek, and move through the displayed list. Background audio and Lock Screen controls are configured in the iOS target.
-- See the total play count, when each play started, and how long it lasted. Pause and resume continue the same entry. Starting the track again creates a separate entry.
-- In **History**, use the share button to save a CSV to Files. Each row includes a play ID, the artist, album, title, UTC start time, track length, seconds played, and whether playback reached the end.
+- Tap a session in **History** for the exact recorded timestamps, listening time, coverage, and playback timeline. Pause and resume stay in one session. Replaying a track creates a new session.
+- In **History**, use the export button for **Play summaries**, **Playback events**, or **Listened segments**. All three CSVs share `play_id`, and timestamps are in UTC.
 
-Playback time is measured from the positions reported by the audio player. Seeking adds no listening time. Replaying a section adds the time it plays again. Reaching the end records where the play ended, even if you sought forward. History is saved periodically during playback and when pausing or changing tracks.
+## What listening history records
+
+The play summary includes the request, actual start, end, last observed position, end reason, and time played. The event timeline includes playback and buffering transitions, pauses and resumes, audio interruptions, skips, and seek requests with their confirmed or cancelled outcomes. Successful seeks include the before and after positions. Skips made before audio starts also appear, with a blank audio start time.
+
+Listened segments use positions reported by the audio player. A replayed section contributes its duration to listening time each time it plays. Coverage measures how much distinct audio was played. Reaching the end records the player's end event even after a seek. Pause and buffering duration totals use intervals that have closed. The app saves action events, plus periodic progress during playback. If iOS terminates the app without an end event, the session keeps its last recorded timestamp and appears as incomplete. Older records keep their original fields.
 
 ## Run it
 
@@ -37,10 +41,10 @@ Xcode resolves the Google Sign-In package when opening the project. The SDK hand
 The Foundation-only history and Drive range checks can run with Swift on a Mac.
 
 ```sh
-swiftc NeedleLog/ListeningHistory.swift NeedleLog/DriveRanges.swift Tests/HistoryChecks.swift -o /tmp/needle-log-history-checks
+swiftc NeedleLog/ListeningHistory.swift NeedleLog/ListeningTelemetry.swift NeedleLog/DriveRanges.swift Tests/HistoryChecks.swift -o /tmp/needle-log-history-checks
 /tmp/needle-log-history-checks
 ```
 
-On an iPhone, import two tracks, pause and resume the first, seek forward and back, then let it finish. Check that the next track starts and History shows separate entries for each play. Replay the first track, export the CSV, and reopen the app to check persistence. Lock the screen during playback and confirm that play, pause, and next work there.
+On an iPhone, import two tracks, pause and resume the first, seek forward and back, then let it finish. Check the session in History for the exact seek positions, time played, and `finished` end reason. Skip the next track, use the Lock Screen controls, and confirm the event origins and skip reason. Export the three CSVs and join them by `play_id`. Reopen the app to check persistence.
 
 For Drive, sign in with a configured test user and browse a nested folder containing at least two audio files. Start a large track, seek in both directions, and move to the next track. Check that buffering and seeks don’t increase listening time. Reopen the app to check session restore, then sign out while streaming and confirm the player stops and past plays stay in History.

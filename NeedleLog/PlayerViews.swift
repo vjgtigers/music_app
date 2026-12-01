@@ -38,13 +38,13 @@ struct PlayerBar: View {
                 }
                 .accessibilityHint("Opens Now Playing")
 
-                Button(action: player.togglePlayback) {
+                Button(action: { player.togglePlayback() }) {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
 
-                Button(action: player.playNext) {
+                Button(action: { player.playNext() }) {
                     Image(systemName: "forward.end.fill")
                         .frame(width: 44, height: 44)
                 }
@@ -133,12 +133,12 @@ struct NowPlayingView: View {
 
     private var transportControls: some View {
         HStack(spacing: 24) {
-            Button(action: player.playPrevious) {
+            Button(action: { player.playPrevious() }) {
                 Image(systemName: "backward.end.fill").frame(width: 48, height: 48)
             }
             .accessibilityLabel("Previous track")
 
-            Button(action: player.togglePlayback) {
+            Button(action: { player.togglePlayback() }) {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .frame(width: 56, height: 56)
             }
@@ -146,7 +146,7 @@ struct NowPlayingView: View {
             .clipShape(Circle())
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
 
-            Button(action: player.playNext) {
+            Button(action: { player.playNext() }) {
                 Image(systemName: "forward.end.fill").frame(width: 48, height: 48)
             }
             .disabled(!player.hasNext)

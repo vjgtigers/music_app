@@ -6,6 +6,7 @@ struct HistoryView: View {
     let player: PlaybackController
 
     @State private var exportDocument: HistoryDocument?
+    @State private var exportName = "Needle Log History"
     @State private var presentsExporter = false
     @State private var exportFailed = false
 
@@ -20,13 +21,19 @@ struct HistoryView: View {
                 }
                 if !snapshot.plays.isEmpty {
                     Section("Listening totals") {
-                        LabeledContent("Plays", value: snapshot.plays.count.formatted())
+                        LabeledContent("Plays", value: snapshot.plays.filter { $0.secondsListened > 0 }.count.formatted())
                         let seconds = snapshot.plays.reduce(0.0) { $0 + $1.secondsListened }
                         LabeledContent("Time played", value: playbackTime(seconds))
+                        let skips = snapshot.plays.filter { $0.details?.end?.cause?.isSkip == true }.count
+                        LabeledContent("Track skips", value: skips.formatted())
                     }
-                    Section("Recent plays") {
+                    Section("Recent sessions") {
                         ForEach(snapshot.plays.reversed()) { play in
-                            historyRow(play, track: tracks[play.trackID])
+                            NavigationLink {
+                                PlayDetailView(library: library, player: player, playID: play.id)
+                            } label: {
+                                historyRow(play, track: tracks[play.trackID])
+                            }
                         }
                     }
                 }
@@ -42,10 +49,15 @@ struct HistoryView: View {
             .navigationTitle("History")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        player.checkpoint()
-                        exportDocument = HistoryDocument(data: library.snapshot.historyCSV())
-                        presentsExporter = true
+                    Menu {
+                        ForEach(ListeningCSV.allCases, id: \.rawValue) { export in
+                            Button(export.name + " (CSV)") {
+                                player.checkpoint()
+                                exportDocument = HistoryDocument(data: library.snapshot.historyCSV(export))
+                                exportName = "Needle Log " + export.name
+                                presentsExporter = true
+                            }
+                        }
                     } label: {
                         Label("Export history as CSV", systemImage: "square.and.arrow.up")
                     }
@@ -55,7 +67,7 @@ struct HistoryView: View {
         }
         .fileExporter(
             isPresented: $presentsExporter, document: exportDocument,
-            contentType: .commaSeparatedText, defaultFilename: "Needle Log History"
+            contentType: .commaSeparatedText, defaultFilename: exportName
         ) { result in
             if case .failure = result { exportFailed = true }
         }
@@ -70,9 +82,11 @@ struct HistoryView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(track?.title ?? "Unknown track").font(.headline)
             Text(track?.artist ?? "Unknown artist").foregroundStyle(.secondary)
-            Text(play.startedAt.formatted(date: .abbreviated, time: .shortened))
-                .font(.caption).foregroundStyle(.secondary)
-            Text("\(playbackTime(play.secondsListened)) played")
+            if let date = play.recordDate {
+                Text(date.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text(listeningSummary(for: play))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             if track?.driveSource != nil {
@@ -82,6 +96,178 @@ struct HistoryView: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+    }
+
+    private func listeningSummary(for play: ListeningPlay) -> String {
+        if play.startedAt != nil { return "\(listeningTime(play.secondsListened)) played" }
+        return player.recordingPlayID == play.id ? "Waiting for audio" : "Playback didn’t start"
+    }
+}
+
+private struct PlayDetailView: View {
+    @ObservedObject var library: MusicLibrary
+    let player: PlaybackController
+    let playID: UUID
+
+    var body: some View {
+        if let play = library.snapshot.plays.first(where: { $0.id == playID }) {
+            let track = library.snapshot.tracks.first { $0.id == play.trackID }
+            List {
+                Section("Session") {
+                    LabeledContent("Source", value: track?.driveSource == nil ? "Offline library" : "Google Drive")
+                    if let details = play.details {
+                        LabeledContent("Requested", value: dateTime(details.requestedAt))
+                    }
+                    let start = play.startedAt.map(dateTime) ?? (player.recordingPlayID == play.id ? "Pending" : "Audio didn’t start")
+                    LabeledContent("Started", value: start)
+                    if let end = play.details?.end {
+                        LabeledContent("Ended", value: dateTime(end.time))
+                    } else if let details = play.details {
+                        LabeledContent("Last recorded", value: dateTime(details.lastRecordedAt))
+                    }
+                    LabeledContent("Result", value: result(for: play))
+                    LabeledContent("Time played", value: listeningTime(play.secondsListened))
+                }
+
+                if let details = play.details {
+                    metrics(details)
+                    Section("Timeline") {
+                        ForEach(Array(details.events.enumerated()), id: \.offset) { _, event in
+                            eventRow(event)
+                        }
+                    }
+                    if !details.segments.isEmpty {
+                        Section("Listened sections") {
+                            ForEach(Array(details.segments.enumerated()), id: \.offset) { _, segment in
+                                LabeledContent(
+                                    "\(playbackTime(segment.startPosition)) → \(playbackTime(segment.endPosition))",
+                                    value: listeningTime(segment.endPosition - segment.startPosition)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text("This play was recorded before detailed timelines were available.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle(track?.title ?? "Listening session")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear { player.checkpoint() }
+        }
+    }
+
+    private func metrics(_ details: ListeningDetails) -> some View {
+        let totals = details.totals
+        return Section("Listening behavior") {
+            if let startup = totals.startupSeconds {
+                LabeledContent("Time to start", value: listeningTime(startup))
+            }
+            LabeledContent("Unique audio played", value: listeningTime(totals.uniqueSeconds))
+            if let duration = details.duration, duration > 0 {
+                let coverage = min(1, totals.uniqueSeconds / duration).formatted(.percent.precision(.fractionLength(1)))
+                LabeledContent("Track coverage", value: coverage)
+            }
+            LabeledContent("Fast-forwarded", value: "\(listeningTime(totals.forwardSeconds)) · \(totals.forwardCount)")
+            LabeledContent("Rewound", value: "\(listeningTime(totals.rewindSeconds)) · \(totals.rewindCount)")
+            LabeledContent("Paused", value: "\(listeningTime(totals.pausedSeconds)) · \(totals.pauseCount)")
+            LabeledContent("Buffering", value: "\(listeningTime(totals.bufferSeconds)) · \(totals.bufferCount)")
+        }
+    }
+
+    private func eventRow(_ event: ListeningEvent) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(event.kind.title).font(.headline)
+            Text(dateTime(event.time)).font(.caption).foregroundStyle(.secondary)
+            if let destination = event.destination {
+                let positions = "\(listeningTime(event.position)) → \(listeningTime(destination))"
+                let delta = destination - event.position
+                if event.kind == .seekCompleted, delta != 0 {
+                    Text("\(positions) · \(delta > 0 ? "+" : "−")\(listeningTime(abs(delta)))")
+                        .font(.subheadline.monospacedDigit())
+                } else {
+                    Text(positions).font(.subheadline.monospacedDigit())
+                }
+            } else {
+                Text("At \(playbackTime(event.position))").font(.subheadline.monospacedDigit())
+            }
+            let source = [event.origin.title, event.cause?.title, event.elapsed.map(listeningTime)].compactMap { $0 }
+            Text(source.joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func result(for play: ListeningPlay) -> String {
+        if let end = play.details?.end {
+            switch end.cause {
+            case .next?: return "Skipped to next track"
+            case .previous?: return "Skipped to previous track"
+            default: return end.cause?.title ?? "Ended"
+            }
+        }
+        if play.reachedEnd { return "Reached track end" }
+        if play.details == nil { return "Unknown" }
+        return player.recordingPlayID == play.id ? "In progress" : "Incomplete record"
+    }
+
+    private func dateTime(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: .standard)
+    }
+}
+
+private func listeningTime(_ seconds: TimeInterval) -> String {
+    if seconds >= 60 { return playbackTime(seconds) }
+    return seconds.formatted(.number.precision(.fractionLength(0...1))) + " s"
+}
+
+private extension ListeningEventKind {
+    var title: String {
+        switch self {
+        case .requested: "Playback requested"
+        case .started: "Audio started"
+        case .paused: "Paused"
+        case .resumed: "Audio resumed"
+        case .ended: "Playback ended"
+        case .resumeRequested: "Resume requested"
+        case .pauseEnded: "Pause ended"
+        case .seekRequested: "Seek requested"
+        case .seekCompleted: "Seek completed"
+        case .seekCancelled: "Seek cancelled"
+        case .bufferingStarted: "Buffering started"
+        case .bufferingEnded: "Buffering ended"
+        case .positionJumped: "Unexpected position change"
+        }
+    }
+}
+
+private extension ListeningCause {
+    var title: String {
+        switch self {
+        case .selection: "Track selection"
+        case .next: "Next track"
+        case .previous: "Previous track or restart"
+        case .autoplay: "Automatic advance"
+        case .replay: "Track replay"
+        case .retry: "Playback retry"
+        case .scrubber: "Playback position control"
+        case .finished: "Reached track end"
+        case .signedOut: "Signed out of Drive"
+        case .interrupted: "Audio interruption"
+        case .routeLost: "Audio device disconnected"
+        case .playbackError: "Playback error"
+        }
+    }
+}
+
+private extension ListeningOrigin {
+    var title: String {
+        switch self {
+        case .app: "Needle Log"
+        case .remote: "iOS media controls"
+        case .system: "Automatic or system event"
+        }
     }
 }
 
