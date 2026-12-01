@@ -100,7 +100,37 @@ struct HistoryChecks {
         checkDriveRanges()
         checkRides()
         checkRoadComparisons()
+        checkRideReplay()
         print("Listening history, Drive range, and ride checks passed.")
+    }
+
+    private static func checkRideReplay() {
+        let demo = RideDemo.sample
+        let ride = demo.rides[0]
+        let replay = RideReplay(ride: ride, history: demo.history)
+        let firstSong = demo.history.tracks[0]
+        let matched = RoadSongComparison.calculate(trackID: firstSong.id, rides: demo.rides, plays: demo.history.plays)
+        precondition(matched.rides.count == 2 && matched.referenceRideCount == 2, "The demo needs comparable completed rides")
+        precondition(abs((matched.typicalDifference ?? 0) - 2.25) < 0.001)
+
+        let during = ride.points[15].time.timeIntervalSince(ride.startedAt)
+        let pause = ride.points[27].time.timeIntervalSince(ride.startedAt)
+        precondition(replay.song(at: during)?.trackID == firstSong.id)
+        precondition(replay.song(at: pause) == nil && replay.location(at: pause) != nil, "A paused song leaves the GPS recording intact")
+        precondition(replay.actions.contains { $0.title == "Rewound" && abs(($0.seekDistance ?? 0) - 8) < 0.001 })
+        precondition(replay.speedRuns.count == 1)
+
+        let start = Date(timeIntervalSince1970: 1_000)
+        var interrupted = MotorcycleRide(startedAt: start)
+        for (seconds, longitude) in [(0.0, 0.0), (2.0, 0.0002), (40.0, 0.0004), (42.0, 0.0006)] {
+            interrupted.append(RidePoint(time: start.addingTimeInterval(seconds), latitude: 0, longitude: longitude,
+                                         horizontalAccuracy: 3, speed: 10))
+        }
+        let interruptedReplay = RideReplay(ride: interrupted, history: LibrarySnapshot())
+        precondition(interruptedReplay.location(at: 20) == nil && interruptedReplay.speedRuns.count == 2,
+                     "Keep missing GPS intervals blank in replay")
+        let halfway = interruptedReplay.location(at: 1)
+        precondition(halfway?.pointIndex == 0 && halfway?.fraction == 0.5 && halfway?.speed == 10)
     }
 
     private static func checkRoadComparisons() {

@@ -26,6 +26,10 @@ Open **Rides**, tap **Start Ride** before leaving, and allow location while usin
 
 Tap a song under **Music during the ride** to highlight the corresponding GPS route and see its playback windows. Speed compares time-weighted moving GPS readings while that song played with the rest of the same ride, including other music or silence. Both ends of a speed interval need usable moving speed readings no more than 10 seconds apart. The screen shows how much GPS data each average uses. The result is an observation, since route and traffic can also affect speed.
 
+On the song screen, **Compare across rides** compares short GPS intervals to completed rides with no recorded play of that song. It matches within 20 meters and 25 degrees of travel direction, and reports a result for a song ride once it has at least 15 seconds of matched moving data. The typical difference is the median of the per-ride differences. This is GPS matching and can mix parallel roads close together.
+
+**Replay ride** lets you scrub through the speed chart, move the route marker, and see which song and playback position matched that moment. Tap a pause, rewind, resume, or skip to jump there. **Rides → Explore a demo ride** provides sample GPS and music history for both features. The sample is separate from your library and ride history.
+
 Needle Log stores routes on the device and stops location updates when the ride finishes. Long GPS gaps are excluded from distance and moving time. If iOS or the user terminates the app during recording, the next launch shows the saved portion as an incomplete ride. To verify background behavior, start a short test ride with music on a physical iPhone, lock the screen, then finish and confirm that location fixes and listening data were saved while locked.
 
 ## Connect Google Drive
@@ -49,7 +53,7 @@ Xcode resolves the Google Sign-In package when opening the project. The SDK hand
 The Foundation-only history and Drive range checks can run with Swift on a Mac.
 
 ```sh
-swiftc NeedleLog/ListeningHistory.swift NeedleLog/ListeningTelemetry.swift NeedleLog/DriveRanges.swift NeedleLog/RideHistory.swift NeedleLog/RoadComparison.swift Tests/HistoryChecks.swift -o /tmp/needle-log-history-checks
+swiftc NeedleLog/ListeningHistory.swift NeedleLog/ListeningTelemetry.swift NeedleLog/DriveRanges.swift NeedleLog/RideHistory.swift NeedleLog/RoadComparison.swift NeedleLog/RideReplay.swift NeedleLog/RideDemo.swift Tests/HistoryChecks.swift -o /tmp/needle-log-history-checks
 /tmp/needle-log-history-checks
 ```
 
