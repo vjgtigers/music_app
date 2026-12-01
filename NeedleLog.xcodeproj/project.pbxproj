@@ -22,6 +22,7 @@
 		A10000000000000000000214 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000502 /* GoogleSignIn */; };
 		A10000000000000000000215 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000503 /* GoogleSignInSwift */; };
 		A10000000000000000000216 /* ListeningTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000117 /* ListeningTelemetry.swift */; };
+		A10000000000000000000217 /* RideHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000118 /* RideHistory.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -42,6 +43,7 @@
 		A10000000000000000000115 /* DriveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveView.swift; sourceTree = "<group>"; };
 		A10000000000000000000116 /* GoogleDrive.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = GoogleDrive.xcconfig; path = Config/GoogleDrive.xcconfig; sourceTree = "<group>"; };
 		A10000000000000000000117 /* ListeningTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningTelemetry.swift; sourceTree = "<group>"; };
+		A10000000000000000000118 /* RideHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideHistory.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -77,6 +79,7 @@
 				A10000000000000000000103 /* MusicLibrary.swift */,
 				A10000000000000000000102 /* ListeningHistory.swift */,
 				A10000000000000000000117 /* ListeningTelemetry.swift */,
+				A10000000000000000000118 /* RideHistory.swift */,
 				A10000000000000000000115 /* DriveView.swift */,
 				A10000000000000000000113 /* GoogleDriveConnection.swift */,
 				A10000000000000000000112 /* GoogleDriveAPI.swift */,
@@ -169,6 +172,7 @@
 				A10000000000000000000212 /* DriveResourceLoader.swift in Sources */,
 				A10000000000000000000213 /* DriveView.swift in Sources */,
 				A10000000000000000000216 /* ListeningTelemetry.swift in Sources */,
+				A10000000000000000000217 /* RideHistory.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
