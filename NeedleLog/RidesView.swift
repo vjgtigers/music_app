@@ -3,7 +3,7 @@ import UIKit
 
 struct RidesView: View {
     @ObservedObject var recorder: RideRecorder
-    let library: MusicLibrary
+    @ObservedObject var library: MusicLibrary
     let player: PlaybackController
 
     var body: some View {
@@ -45,7 +45,7 @@ struct RidesView: View {
                     }
                     ForEach(recorder.rides) { ride in
                         NavigationLink {
-                            RideDetailView(ride: ride, library: library)
+                            RideDetailView(ride: ride, rides: recorder.rides, history: library.snapshot)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(ride.startedAt.formatted(date: .abbreviated, time: .shortened))
@@ -64,11 +64,13 @@ struct RidesView: View {
 
 private struct RideDetailView: View {
     let ride: MotorcycleRide
-    @ObservedObject var library: MusicLibrary
+    let rides: [MotorcycleRide]
+    let history: LibrarySnapshot
+    var isDemo = false
 
     var body: some View {
-        let music = ride.musicTracks(from: library.snapshot.plays, through: ride.lastRecordedAt)
-        let tracks = Dictionary(uniqueKeysWithValues: library.snapshot.tracks.map { ($0.id, $0) })
+        let music = ride.musicTracks(from: history.plays, through: ride.lastRecordedAt)
+        let tracks = Dictionary(uniqueKeysWithValues: history.tracks.map { ($0.id, $0) })
         List {
             if ride.points.count > 1 {
                 Section("Route") {
@@ -91,14 +93,14 @@ private struct RideDetailView: View {
                 ForEach(music) { song in
                     let title = tracks[song.id]?.title ?? "Unknown track"
                     NavigationLink {
-                        RideSongView(ride: ride, song: song, title: title)
+                        RideSongView(ride: ride, song: song, title: title, rides: rides, plays: history.plays, isDemo: isDemo)
                     } label: {
                         LabeledContent(title, value: playbackTime(song.seconds))
                     }
                 }
             }
         }
-        .navigationTitle(ride.startedAt.formatted(date: .abbreviated, time: .omitted))
+        .navigationTitle(isDemo ? "Demo ride" : ride.startedAt.formatted(date: .abbreviated, time: .omitted))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -107,11 +109,21 @@ private struct RideSongView: View {
     let ride: MotorcycleRide
     let song: RideSong
     let title: String
+    let rides: [MotorcycleRide]
+    let plays: [ListeningPlay]
+    let isDemo: Bool
 
     var body: some View {
         let windows = song.windows
         let comparison = ride.compareSpeed(during: windows)
         List {
+            Section {
+                NavigationLink {
+                    RoadComparisonView(trackID: song.id, rides: rides, plays: plays, isDemo: isDemo)
+                } label: {
+                    Label("Compare across rides", systemImage: "road.lanes")
+                }
+            }
             Section("Route during playback") {
                 if comparison.routeSections.isEmpty {
                     Text("No recorded route between GPS fixes overlapped this song.")
@@ -146,6 +158,59 @@ private struct RideSongView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct RoadComparisonView: View {
+    let trackID: UUID
+    let rides: [MotorcycleRide]
+    let plays: [ListeningPlay]
+    let isDemo: Bool
+    @State private var comparison: RoadSongComparison?
+
+    var body: some View {
+        Group {
+            if let comparison, !comparison.rides.isEmpty {
+                List {
+                    Section("Matched roads") {
+                        LabeledContent("Typical speed difference", value: signedRideSpeed(comparison.typicalDifference))
+                        LabeledContent("Rides with this song", value: comparison.rides.count.formatted())
+                        LabeledContent("Reference rides", value: comparison.referenceRideCount.formatted())
+                        LabeledContent("Matched moving GPS time", value: rideSeconds(comparison.matchedSeconds))
+                        Text("Nearby GPS traces can overlap on parallel roads. Traffic and conditions can also affect the comparison.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(comparison.rides) { match in
+                        Section(match.startedAt.formatted(date: .abbreviated, time: .shortened)) {
+                            LabeledContent("During this song", value: rideSpeed(match.songSpeed))
+                            LabeledContent("Reference speed", value: rideSpeed(match.referenceSpeed))
+                            LabeledContent("Difference", value: signedRideSpeed(match.difference))
+                            LabeledContent("Matched GPS time", value: rideSeconds(match.matchedSeconds))
+                        }
+                    }
+                }
+            } else if comparison != nil {
+                ContentUnavailableView("No matched roads yet", systemImage: "road.lanes", description:
+                    Text("Record completed rides over the same stretch in the same direction. Each comparison needs at least 15 seconds of usable overlap."))
+            } else {
+                ProgressView("Comparing rides…")
+            }
+        }
+        .navigationTitle(isDemo ? "Demo comparison" : "Same-road comparison")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await calculate() }
+    }
+
+    private func calculate() async {
+        guard comparison == nil else { return }
+        let trackID = trackID
+        let rides = rides
+        let plays = plays
+        let work = Task.detached(priority: .userInitiated) {
+            RoadSongComparison.calculate(trackID: trackID, rides: rides, plays: plays)
+        }
+        let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+        if !Task.isCancelled { comparison = result }
     }
 }
 
@@ -211,4 +276,9 @@ private func rideDistance(_ meters: Double) -> String {
 private func rideSpeed(_ metersPerSecond: Double?) -> String {
     guard let metersPerSecond else { return "Unavailable" }
     return (metersPerSecond * 3_600 / 1_609.344).formatted(.number.precision(.fractionLength(1))) + " mph"
+}
+
+private func signedRideSpeed(_ speed: Double?) -> String {
+    guard let speed else { return "Unavailable" }
+    return (speed > 0 ? "+" : "") + rideSpeed(speed)
 }
