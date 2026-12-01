@@ -76,6 +76,30 @@ struct RideMusicPlay: Identifiable {
     let id: UUID
     let trackID: UUID
     let seconds: TimeInterval
+    let windows: [DateInterval]
+}
+
+struct RideSong: Identifiable {
+    let id: UUID
+    let plays: [RideMusicPlay]
+
+    var seconds: TimeInterval { plays.reduce(0) { $0 + $1.seconds } }
+    var windows: [DateInterval] { plays.flatMap(\.windows).sorted { $0.start < $1.start } }
+}
+
+struct RideRouteSection {
+    let pointIndex: Int
+    let startFraction: Double
+    let endFraction: Double
+}
+
+struct RideSpeedComparison {
+    let routeSections: [RideRouteSection]
+    let matchedRouteSeconds: TimeInterval
+    let movingSecondsDuringSong: TimeInterval
+    let movingSecondsElsewhere: TimeInterval
+    let averageDuringSong: Double?
+    let averageElsewhere: Double?
 }
 
 extension MotorcycleRide {
@@ -83,16 +107,94 @@ extension MotorcycleRide {
         let end = endedAt ?? date
         return plays.compactMap { play in
             guard let details = play.details else { return nil }
-            let listened = details.segments.reduce(0.0) { total, segment in
+            var listened = 0.0
+            var windows: [DateInterval] = []
+            for segment in details.segments {
                 let overlapStart = max(startedAt, segment.startedAt)
                 let overlapEnd = min(end, segment.endedAt)
                 let elapsed = segment.endedAt.timeIntervalSince(segment.startedAt)
-                guard elapsed > 0, overlapStart < overlapEnd else { return total }
                 let mediaSeconds = segment.endPosition - segment.startPosition
-                return total + mediaSeconds * (overlapEnd.timeIntervalSince(overlapStart) / elapsed)
+                guard elapsed > 0, mediaSeconds > 0, overlapStart < overlapEnd else { continue }
+                let window = DateInterval(start: overlapStart, end: overlapEnd)
+                windows.append(window)
+                listened += mediaSeconds * window.duration / elapsed
             }
             guard listened > 0 else { return nil }
-            return RideMusicPlay(id: play.id, trackID: play.trackID, seconds: listened)
+            return RideMusicPlay(id: play.id, trackID: play.trackID, seconds: listened, windows: windows)
         }
+    }
+
+    func musicTracks(from plays: [ListeningPlay], through date: Date) -> [RideSong] {
+        Dictionary(grouping: musicPlays(from: plays, through: date), by: \.trackID)
+            .map { RideSong(id: $0.key, plays: $0.value) }
+            .sorted { $0.seconds == $1.seconds ? $0.id.uuidString < $1.id.uuidString : $0.seconds > $1.seconds }
+    }
+
+    func compareSpeed(during windows: [DateInterval]) -> RideSpeedComparison {
+        let windows = Self.merge(windows)
+        var sections: [RideRouteSection] = []
+        var routeSeconds = 0.0
+        var totalMoving = 0.0
+        var totalSpeedIntegral = 0.0
+        var songMoving = 0.0
+        var songSpeedIntegral = 0.0
+        var firstWindow = 0
+
+        for index in points.indices.dropLast() {
+            let start = points[index]
+            let end = points[index + 1]
+            let gap = end.time.timeIntervalSince(start.time)
+            guard gap > 0, gap <= Self.maximumFixGap else { continue }
+
+            // Use recorded moving speeds at both ends of a short GPS interval.
+            let firstSpeed = start.speed ?? 0
+            let lastSpeed = end.speed ?? 0
+            let movingRange = 1.4...Self.maximumSpeed
+            let usableSpeed = gap <= 10 && movingRange.contains(firstSpeed) && movingRange.contains(lastSpeed)
+            if usableSpeed {
+                totalMoving += gap
+                totalSpeedIntegral += gap * (firstSpeed + lastSpeed) / 2
+            }
+
+            while firstWindow < windows.count && windows[firstWindow].end <= start.time { firstWindow += 1 }
+            var windowIndex = firstWindow
+            while windowIndex < windows.count && windows[windowIndex].start < end.time {
+                let window = windows[windowIndex]
+                let from = max(start.time, window.start)
+                let to = min(end.time, window.end)
+                if to > from {
+                    let fractionFrom = from.timeIntervalSince(start.time) / gap
+                    let fractionTo = to.timeIntervalSince(start.time) / gap
+                    let seconds = to.timeIntervalSince(from)
+                    sections.append(RideRouteSection(pointIndex: index, startFraction: fractionFrom, endFraction: fractionTo))
+                    routeSeconds += seconds
+                    if usableSpeed {
+                        let middle = (fractionFrom + fractionTo) / 2
+                        songMoving += seconds
+                        songSpeedIntegral += seconds * (firstSpeed + (lastSpeed - firstSpeed) * middle)
+                    }
+                }
+                windowIndex += 1
+            }
+        }
+
+        let otherMoving = max(0, totalMoving - songMoving)
+        return RideSpeedComparison(
+            routeSections: sections, matchedRouteSeconds: routeSeconds, movingSecondsDuringSong: songMoving,
+            movingSecondsElsewhere: otherMoving, averageDuringSong: songMoving > 0 ? songSpeedIntegral / songMoving : nil,
+            averageElsewhere: otherMoving > 0.000001 ? max(0, totalSpeedIntegral - songSpeedIntegral) / otherMoving : nil
+        )
+    }
+
+    private static func merge(_ windows: [DateInterval]) -> [DateInterval] {
+        var merged: [DateInterval] = []
+        for window in windows.sorted(by: { $0.start < $1.start }) where window.duration > 0 {
+            if let last = merged.last, window.start <= last.end {
+                merged[merged.count - 1] = DateInterval(start: last.start, end: max(last.end, window.end))
+            } else {
+                merged.append(window)
+            }
+        }
+        return merged
     }
 }

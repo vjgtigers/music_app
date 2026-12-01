@@ -128,6 +128,24 @@ struct HistoryChecks {
         let music = ride.musicPlays(from: [play], through: time(999))
         precondition(music.count == 1 && music[0].id == play.id && music[0].seconds == 10,
                      "Count only the portions of each listening segment inside the ride")
+        precondition(music[0].windows == [DateInterval(start: time(100), end: time(105)),
+                                         DateInterval(start: time(155), end: time(160))])
+
+        var sampledRide = MotorcycleRide(startedAt: time(100))
+        precondition(sampledRide.append(fix(100, 0, 8)))
+        precondition(sampledRide.append(fix(110, 0.001, 16)))
+        precondition(sampledRide.append(fix(120, 0.002, 16)))
+        precondition(sampledRide.append(fix(160, 0.006, 24)))
+        let comparison = sampledRide.compareSpeed(during: [
+            DateInterval(start: time(105), end: time(112)),
+            DateInterval(start: time(110), end: time(115)),
+            DateInterval(start: time(130), end: time(145))
+        ])
+        precondition(comparison.routeSections.count == 2 && comparison.matchedRouteSeconds == 10,
+                     "Clip route sections at playback boundaries and exclude GPS gaps")
+        precondition(comparison.routeSections[0].startFraction == 0.5 && comparison.routeSections[1].endFraction == 0.5)
+        precondition(comparison.averageDuringSong == 15 && comparison.averageElsewhere == 13,
+                     "Time-weight speeds over the matching route and its complement")
     }
 
     private static func checkDriveRanges() {
