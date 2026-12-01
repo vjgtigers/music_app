@@ -26,7 +26,18 @@ final class MusicLibrary: ObservableObject {
     }
 
     func url(for track: Track) -> URL? {
-        storage?.audioFolder.appendingPathComponent(track.fileName)
+        guard track.driveSource == nil else { return nil }
+        return storage?.audioFolder.appendingPathComponent(track.fileName)
+    }
+
+    func resolve(_ track: Track) -> Track {
+        guard let source = track.driveSource else { return track }
+        let saved = snapshot.tracks.first {
+            $0.driveSource?.accountID == source.accountID && $0.driveSource?.fileID == source.fileID
+        }
+        guard let saved else { return track }
+        return Track(id: saved.id, fileName: track.fileName, title: saved.title, artist: saved.artist,
+                     album: saved.album, duration: saved.duration, driveSource: source)
     }
 
     func importFiles(_ sources: [URL]) async {
@@ -68,9 +79,19 @@ final class MusicLibrary: ObservableObject {
         }
     }
 
-    func record(_ play: ListeningPlay) {
-        guard play.secondsListened > 0, snapshot.plays.last != play else { return }
-        snapshot.record(play)
+    func record(_ play: ListeningPlay, for track: Track) {
+        guard play.secondsListened > 0 else { return }
+        var updated = snapshot
+        if track.driveSource != nil {
+            if let index = updated.tracks.firstIndex(where: { $0.id == track.id }) {
+                updated.tracks[index] = track
+            } else {
+                updated.tracks.append(track)
+            }
+        }
+        updated.record(play)
+        guard updated != snapshot else { return }
+        snapshot = updated
         hasUnsavedPlays = true
     }
 
@@ -131,9 +152,9 @@ private actor AudioImporter {
             }
 
             let metadata = (try? await asset.load(.commonMetadata)) ?? []
-            let title = await readTag(.commonIdentifierTitle, from: metadata)
-            let artist = await readTag(.commonIdentifierArtist, from: metadata)
-            let album = await readTag(.commonIdentifierAlbumName, from: metadata)
+            let title = await audioTag(.commonIdentifierTitle, from: metadata)
+            let artist = await audioTag(.commonIdentifierArtist, from: metadata)
+            let album = await audioTag(.commonIdentifierAlbumName, from: metadata)
 
             return Track(
                 id: id, fileName: fileName, title: title ?? source.deletingPathExtension().lastPathComponent,
@@ -168,14 +189,14 @@ private actor AudioImporter {
         if let error = copyError { throw error }
     }
 
-    private func readTag(_ identifier: AVMetadataIdentifier, from items: [AVMetadataItem]) async -> String? {
-        let matches = AVMetadataItem.metadataItems(from: items, filteredByIdentifier: identifier)
-        for item in matches {
-            if let value = try? await item.load(.stringValue),
-               !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return value.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
+}
+
+func audioTag(_ identifier: AVMetadataIdentifier, from items: [AVMetadataItem]) async -> String? {
+    for item in AVMetadataItem.metadataItems(from: items, filteredByIdentifier: identifier) {
+        if let value = try? await item.load(.stringValue) {
+            let tag = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !tag.isEmpty { return tag }
         }
-        return nil
     }
+    return nil
 }

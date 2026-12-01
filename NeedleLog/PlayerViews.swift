@@ -28,7 +28,7 @@ struct PlayerBar: View {
                         TrackArtwork().frame(width: 38, height: 38)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(track.title).font(.subheadline.weight(.semibold))
-                            Text(track.artist ?? "Unknown artist")
+                            Text(player.isBuffering ? "Buffering…" : (track.artist ?? "Unknown artist"))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         .lineLimit(1)
@@ -83,6 +83,7 @@ struct NowPlayingView: View {
                         }
 
                         progressControls
+                        if player.isBuffering { ProgressView("Buffering…") }
                         transportControls
                     }
                     .frame(maxWidth: 440)
@@ -117,6 +118,7 @@ struct NowPlayingView: View {
             })
             .accessibilityLabel("Playback position")
             .accessibilityValue(playbackTime(draggedPosition ?? player.position))
+            .disabled(player.duration <= 0)
 
             HStack {
                 Text(playbackTime(draggedPosition ?? player.position))

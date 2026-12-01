@@ -3,10 +3,17 @@ import Foundation
 struct Track: Identifiable, Codable, Equatable {
     let id: UUID
     let fileName: String
-    let title: String
-    let artist: String?
-    let album: String?
-    let duration: TimeInterval
+    var title: String
+    var artist: String?
+    var album: String?
+    var duration: TimeInterval
+    var driveSource: DriveSource? = nil
+}
+
+struct DriveSource: Codable, Equatable {
+    let accountID: String
+    let fileID: String
+    let mimeType: String
 }
 
 struct ListeningPlay: Identifiable, Codable, Equatable {
@@ -74,7 +81,7 @@ struct LibrarySnapshot: Codable, Equatable {
                 Self.csvCell(track?.album ?? ""),
                 Self.csvCell(track?.title ?? ""),
                 timestamp.string(from: play.startedAt),
-                track.map { String(format: "%.2f", locale: locale, $0.duration) } ?? "",
+                track.flatMap { $0.duration > 0 ? String(format: "%.2f", locale: locale, $0.duration) : nil } ?? "",
                 String(format: "%.2f", locale: locale, play.secondsListened),
                 play.reachedEnd ? "true" : "false"
             ]

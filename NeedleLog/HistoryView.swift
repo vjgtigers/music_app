@@ -75,6 +75,10 @@ struct HistoryView: View {
             Text("\(playbackTime(play.secondsListened)) played")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+            if track?.driveSource != nil {
+                Label("Google Drive", systemImage: "externaldrive")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)

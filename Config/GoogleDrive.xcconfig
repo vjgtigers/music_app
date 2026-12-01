@@ -1,0 +1,5 @@
+NEEDLELOG_BUNDLE_ID = local.needlelog.iphone
+GOOGLE_IOS_CLIENT_ID =
+GOOGLE_REVERSED_CLIENT_ID = needlelog-unconfigured
+
+#include? "GoogleDrive.local.xcconfig"

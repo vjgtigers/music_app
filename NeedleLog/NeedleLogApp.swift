@@ -5,18 +5,23 @@ import SwiftUI
 @MainActor
 struct NeedleLogApp: App {
     @StateObject private var library: MusicLibrary
+    @StateObject private var drive: GoogleDriveConnection
     @StateObject private var player: PlaybackController
 
     init() {
         let library = MusicLibrary()
+        let drive = GoogleDriveConnection()
         _library = StateObject(wrappedValue: library)
-        _player = StateObject(wrappedValue: PlaybackController(library: library))
+        _drive = StateObject(wrappedValue: drive)
+        _player = StateObject(wrappedValue: PlaybackController(library: library, drive: drive))
     }
 
     var body: some Scene {
         WindowGroup {
-            MusicTabs(library: library, player: player)
+            MusicTabs(library: library, player: player, drive: drive)
                 .tint(.teal)
+                .task { await drive.restore() }
+                .onOpenURL { drive.openCallback($0) }
         }
     }
 }
@@ -24,6 +29,7 @@ struct NeedleLogApp: App {
 private struct MusicTabs: View {
     let library: MusicLibrary
     let player: PlaybackController
+    let drive: GoogleDriveConnection
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var showsNowPlaying = false
@@ -34,6 +40,10 @@ private struct MusicTabs: View {
             LibraryView(library: library, player: player)
                 .safeAreaInset(edge: .bottom, spacing: 0) { playerBar }
                 .tabItem { Label("Library", systemImage: "music.note.list") }
+
+            DriveView(connection: drive, player: player)
+                .safeAreaInset(edge: .bottom, spacing: 0) { playerBar }
+                .tabItem { Label("Drive", systemImage: "externaldrive") }
 
             HistoryView(library: library, player: player)
                 .safeAreaInset(edge: .bottom, spacing: 0) { playerBar }

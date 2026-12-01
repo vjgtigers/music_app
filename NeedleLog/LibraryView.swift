@@ -10,7 +10,8 @@ struct LibraryView: View {
 
     private var visibleTracks: [Track] {
         library.snapshot.tracks.filter { track in
-            search.isEmpty || [track.title, track.artist, track.album].compactMap { $0 }
+            guard track.driveSource == nil else { return false }
+            return search.isEmpty || [track.title, track.artist, track.album].compactMap { $0 }
                 .contains { $0.localizedStandardContains(search) }
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
@@ -47,7 +48,7 @@ struct LibraryView: View {
             }
             .listStyle(.plain)
             .overlay {
-                if library.snapshot.tracks.isEmpty && library.storageIssue == nil {
+                if !library.snapshot.tracks.contains(where: { $0.driveSource == nil }) && library.storageIssue == nil {
                     ContentUnavailableView {
                         Label("Your library is empty", systemImage: "music.note.list")
                     } description: {
