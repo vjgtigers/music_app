@@ -49,7 +49,7 @@ Xcode resolves the Google Sign-In package when opening the project. The SDK hand
 The Foundation-only history and Drive range checks can run with Swift on a Mac.
 
 ```sh
-swiftc NeedleLog/ListeningHistory.swift NeedleLog/ListeningTelemetry.swift NeedleLog/DriveRanges.swift NeedleLog/RideHistory.swift Tests/HistoryChecks.swift -o /tmp/needle-log-history-checks
+swiftc NeedleLog/ListeningHistory.swift NeedleLog/ListeningTelemetry.swift NeedleLog/DriveRanges.swift NeedleLog/RideHistory.swift NeedleLog/RoadComparison.swift Tests/HistoryChecks.swift -o /tmp/needle-log-history-checks
 /tmp/needle-log-history-checks
 ```
 

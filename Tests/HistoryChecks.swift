@@ -99,7 +99,41 @@ struct HistoryChecks {
 
         checkDriveRanges()
         checkRides()
+        checkRoadComparisons()
         print("Listening history, Drive range, and ride checks passed.")
+    }
+
+    private static func checkRoadComparisons() {
+        func ride(at seconds: TimeInterval, speed: Double, latitude: Double = 40, reverse: Bool = false) -> MotorcycleRide {
+            let start = Date(timeIntervalSince1970: seconds)
+            var result = MotorcycleRide(startedAt: start)
+            for index in 0...10 {
+                let step = reverse ? 10 - index : index
+                precondition(result.append(RidePoint(time: start.addingTimeInterval(Double(index) * 3), latitude: latitude,
+                                                     longitude: -84 + Double(step) * 0.00025, horizontalAccuracy: 5, speed: speed)))
+            }
+            result.endedAt = start.addingTimeInterval(30)
+            return result
+        }
+
+        let song = UUID()
+        let target = ride(at: 100, speed: 18)
+        let reference = ride(at: 200, speed: 14)
+        let opposite = ride(at: 300, speed: 32, reverse: true)
+        let parallel = ride(at: 400, speed: 28, latitude: 40.0007)
+        let start = target.startedAt.addingTimeInterval(5)
+        let end = target.startedAt.addingTimeInterval(25)
+        let segment = ListenedSegment(startedAt: start, endedAt: end, startPosition: 0, endPosition: 20)
+        let details = ListeningDetails(requestedAt: start, lastRecordedAt: end, lastPosition: 20, duration: 180, segments: [segment])
+        let play = ListeningPlay(id: UUID(), trackID: song, startedAt: start, secondsListened: 20, details: details)
+        let result = RoadSongComparison.calculate(trackID: song, rides: [target, reference, opposite, parallel], plays: [play])
+        precondition(result.rides.count == 1 && result.referenceRideCount == 1)
+        precondition(result.rides[0].referenceRideIDs == [reference.id], "Reject opposite and parallel routes")
+        precondition(abs(result.matchedSeconds - 20) < 0.001, "Count only matched time during play")
+        precondition(abs((result.typicalDifference ?? 0) - 4) < 0.001, "Recover the known paired speed difference")
+
+        let noReference = RoadSongComparison.calculate(trackID: song, rides: [target, opposite, parallel], plays: [play])
+        precondition(noReference.rides.isEmpty && noReference.typicalDifference == nil)
     }
 
     private static func checkRides() {
