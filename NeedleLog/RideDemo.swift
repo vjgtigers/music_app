@@ -51,6 +51,10 @@ struct RideDemo {
             let starts = ride.points[range.lowerBound].time
             let ends = ride.points[range.upperBound].time
             if index > 0 {
+                let rewind = max(0, position - 8)
+                events.append(ListeningEvent(kind: .seekCompleted, time: starts, position: position, origin: .remote,
+                                             cause: .scrubber, destination: rewind))
+                position = rewind
                 events.append(ListeningEvent(kind: .resumed, time: starts, position: position, origin: .remote))
             }
             let next = position + ends.timeIntervalSince(starts)
@@ -63,6 +67,7 @@ struct RideDemo {
         events.append(ListeningEvent(kind: .ended, time: end, position: position, origin: .remote, cause: .next))
         let details = ListeningDetails(requestedAt: first, lastRecordedAt: end, lastPosition: position,
                                        duration: track.duration, events: events, segments: segments)
-        return ListeningPlay(id: UUID(), trackID: track.id, startedAt: first, secondsListened: position, details: details)
+        let seconds = segments.reduce(0) { $0 + ($1.endPosition - $1.startPosition) }
+        return ListeningPlay(id: UUID(), trackID: track.id, startedAt: first, secondsListened: seconds, details: details)
     }
 }

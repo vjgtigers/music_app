@@ -83,6 +83,13 @@ private struct RideDetailView: View {
         let music = ride.musicTracks(from: history.plays, through: ride.lastRecordedAt)
         let tracks = Dictionary(uniqueKeysWithValues: history.tracks.map { ($0.id, $0) })
         List {
+            Section {
+                NavigationLink {
+                    RideReplayView(timeline: RideReplay(ride: ride, history: history), isDemo: isDemo)
+                } label: {
+                    Label("Replay ride", systemImage: "play.circle")
+                }
+            }
             if ride.points.count > 1 {
                 Section("Route") {
                     RideTrace(points: ride.points).frame(height: 180)
@@ -228,6 +235,7 @@ private struct RoadComparisonView: View {
 private struct RideTrace: View {
     let points: [RidePoint]
     var highlights: [RideRouteSection] = []
+    var marker: ReplayRoutePosition? = nil
 
     var body: some View {
         Canvas { context, size in
@@ -266,6 +274,18 @@ private struct RideTrace: View {
                 highlighted.addLine(to: pointBetween(start, end, fraction: leg.endFraction))
             }
             context.stroke(highlighted, with: .color(.teal), style: style)
+            if let marker, screenPoints.indices.contains(marker.pointIndex) {
+                let start = screenPoints[marker.pointIndex]
+                let point: CGPoint
+                if marker.fraction > 0, screenPoints.indices.contains(marker.pointIndex + 1) {
+                    point = pointBetween(start, screenPoints[marker.pointIndex + 1], fraction: marker.fraction)
+                } else {
+                    point = start
+                }
+                let dot = Path(ellipseIn: CGRect(x: point.x - 6, y: point.y - 6, width: 12, height: 12))
+                context.fill(dot, with: .color(.orange))
+                context.stroke(dot, with: .color(.white), lineWidth: 1.5)
+            }
         }
         .accessibilityLabel(highlights.isEmpty ? "Recorded route outline" : "Route sections highlighted during playback")
     }
@@ -273,6 +293,99 @@ private struct RideTrace: View {
     private func pointBetween(_ start: CGPoint, _ end: CGPoint, fraction: Double) -> CGPoint {
         let fraction = CGFloat(fraction)
         return CGPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction)
+    }
+}
+
+private struct RideReplayView: View {
+    let timeline: RideReplay
+    let isDemo: Bool
+    @State private var offset = 0.0
+
+    var body: some View {
+        let location = timeline.location(at: offset)
+        let song = timeline.song(at: offset)
+        ScrollViewReader { scroll in
+            List {
+                Section("Timeline") {
+                    if !timeline.speedRuns.isEmpty {
+                        ReplaySpeedChart(runs: timeline.speedRuns, duration: timeline.duration, offset: offset)
+                    }
+                    Slider(value: $offset, in: 0...max(0.001, timeline.duration))
+                        .disabled(timeline.duration <= 0)
+                        .accessibilityLabel("Time into the ride")
+                        .accessibilityValue(playbackTime(offset))
+                    LabeledContent("Time into ride", value: playbackTime(offset) + " / " + playbackTime(timeline.duration))
+                    LabeledContent("GPS speed", value: rideSpeed(location?.speed))
+                    if let song {
+                        LabeledContent("Playing", value: timeline.tracks[song.trackID]?.title ?? "Unknown track")
+                        LabeledContent("Position in song", value: playbackTime(song.position))
+                    } else {
+                        LabeledContent("Playing", value: "No recorded playback")
+                    }
+                }
+                .id("timeline")
+
+                if !timeline.ride.points.isEmpty {
+                    Section("Route") {
+                        RideTrace(points: timeline.ride.points, marker: location).frame(height: 160)
+                        if location == nil { Text("No GPS position at this time.").foregroundStyle(.secondary) }
+                    }
+                }
+                if !timeline.actions.isEmpty {
+                    Section("Playback events") {
+                        ForEach(timeline.actions) { action in
+                            Button {
+                                offset = action.offset
+                                withAnimation { scroll.scrollTo("timeline", anchor: .top) }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    let distance = action.seekDistance.map { " · " + rideSeconds($0) } ?? ""
+                                    Text(action.title + distance).foregroundStyle(.primary)
+                                    let track = timeline.tracks[action.trackID]?.title ?? "Unknown track"
+                                    Text(playbackTime(action.offset) + " · " + track)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(isDemo ? "Demo replay" : "Ride Replay")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct ReplaySpeedChart: View {
+    let runs: [[ReplaySpeedPoint]]
+    let duration: TimeInterval
+    let offset: TimeInterval
+
+    var body: some View {
+        let peak = runs.joined().map(\.speed).max() ?? 0
+        VStack(alignment: .leading, spacing: 4) {
+            Text("GPS speed · up to \(rideSpeed(peak))").font(.caption).foregroundStyle(.secondary)
+            Canvas { context, size in
+                let maxTime = max(0.001, duration)
+                let maxSpeed = max(1, peak)
+                var path = Path()
+                for run in runs {
+                    for (index, sample) in run.enumerated() {
+                        let point = CGPoint(x: sample.offset / maxTime * size.width,
+                                            y: size.height - sample.speed / maxSpeed * (size.height - 4) - 2)
+                        if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                }
+                context.stroke(path, with: .color(.teal), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                var cursor = Path()
+                let x = offset / maxTime * size.width
+                cursor.move(to: CGPoint(x: x, y: 0))
+                cursor.addLine(to: CGPoint(x: x, y: size.height))
+                context.stroke(cursor, with: .color(.orange), lineWidth: 2)
+            }
+            .frame(height: 110)
+            .accessibilityHidden(true)
+        }
     }
 }
 
