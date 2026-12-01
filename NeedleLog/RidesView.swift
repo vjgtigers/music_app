@@ -56,6 +56,17 @@ struct RidesView: View {
                         }
                     }
                 }
+
+                Section("Sample data") {
+                    NavigationLink {
+                        let demo = RideDemo.sample
+                        if let ride = demo.rides.first {
+                            RideDetailView(ride: ride, rides: demo.rides, history: demo.history, isDemo: true)
+                        }
+                    } label: {
+                        Label("Explore a demo ride", systemImage: "map")
+                    }
+                }
             }
             .navigationTitle("Rides")
         }
@@ -203,9 +214,9 @@ private struct RoadComparisonView: View {
 
     private func calculate() async {
         guard comparison == nil else { return }
-        let trackID = trackID
-        let rides = rides
-        let plays = plays
+        let trackID = self.trackID
+        let rides = self.rides
+        let plays = self.plays
         let work = Task.detached(priority: .userInitiated) {
             RoadSongComparison.calculate(trackID: trackID, rides: rides, plays: plays)
         }
