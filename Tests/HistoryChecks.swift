@@ -98,7 +98,36 @@ struct HistoryChecks {
         precondition(streamedRow.contains(",,2.00,false,"), "Omit unknown duration")
 
         checkDriveRanges()
-        print("Listening history and Drive range checks passed.")
+        checkRides()
+        print("Listening history, Drive range, and ride checks passed.")
+    }
+
+    private static func checkRides() {
+        let origin = Date(timeIntervalSince1970: 0)
+        func time(_ seconds: TimeInterval) -> Date { origin.addingTimeInterval(seconds) }
+        func fix(_ seconds: TimeInterval, _ longitude: Double, _ speed: Double = 10) -> RidePoint {
+            RidePoint(time: time(seconds), latitude: 0, longitude: longitude, horizontalAccuracy: 4, speed: speed)
+        }
+        var ride = MotorcycleRide(startedAt: time(100))
+        precondition(!ride.append(fix(99, 0)), "Ignore cached fixes from before the ride")
+        precondition(ride.append(fix(100, 0)))
+        precondition(ride.append(fix(110, 0.001)))
+        precondition(ride.append(fix(151, 0.005, 12)))
+        precondition(!ride.append(fix(152, 1)), "Reject implausible position jumps")
+        ride.endedAt = time(160)
+        precondition(!ride.append(fix(161, 0.006)), "Stop accepting fixes after finishing")
+        precondition((110...112).contains(ride.distance) && ride.movingTime == 10 && ride.topSpeed == 12,
+                     "Use recorded movement and avoid filling gaps with inferred distance")
+
+        var details = ListeningDetails(requestedAt: time(95), lastRecordedAt: time(165), lastPosition: 20, duration: 100)
+        details.segments = [
+            ListenedSegment(startedAt: time(95), endedAt: time(105), startPosition: 0, endPosition: 10),
+            ListenedSegment(startedAt: time(155), endedAt: time(165), startPosition: 10, endPosition: 20)
+        ]
+        let play = ListeningPlay(id: UUID(), trackID: UUID(), startedAt: time(95), secondsListened: 20, details: details)
+        let music = ride.musicPlays(from: [play], through: time(999))
+        precondition(music.count == 1 && music[0].id == play.id && music[0].seconds == 10,
+                     "Count only the portions of each listening segment inside the ride")
     }
 
     private static func checkDriveRanges() {

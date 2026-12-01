@@ -20,6 +20,12 @@ Open `NeedleLog.xcodeproj` on a Mac with Xcode 16 or later. Select the **NeedleL
 
 To run on an iPhone, choose a signing team under **Signing & Capabilities**, set a unique bundle identifier if Xcode asks for one, and select the iPhone as the run destination. See [Apple’s device and simulator instructions](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices).
 
+## Record a ride
+
+Open **Rides**, tap **Start Ride** before leaving, and allow location while using the app with Precise Location enabled. You can play music or lock the screen during the ride. Tap **Finish Ride** when you’re done, then open the saved entry to see the route, distance, elapsed and moving time, average moving speed, top GPS speed, and tracks played during the ride. Music time only includes the portion that overlaps the ride.
+
+Needle Log stores routes on the device and stops location updates when the ride finishes. Long GPS gaps are excluded from distance and moving time. If iOS or the user terminates the app during recording, the next launch shows the saved portion as an incomplete ride. To verify background behavior, start a short test ride with music on a physical iPhone, lock the screen, then finish and confirm that location fixes and listening data were saved while locked.
+
 ## Connect Google Drive
 
 1. In a Google Cloud project, [enable the Google Drive API](https://developers.google.com/workspace/guides/enable-apis).
@@ -41,7 +47,7 @@ Xcode resolves the Google Sign-In package when opening the project. The SDK hand
 The Foundation-only history and Drive range checks can run with Swift on a Mac.
 
 ```sh
-swiftc NeedleLog/ListeningHistory.swift NeedleLog/ListeningTelemetry.swift NeedleLog/DriveRanges.swift Tests/HistoryChecks.swift -o /tmp/needle-log-history-checks
+swiftc NeedleLog/ListeningHistory.swift NeedleLog/ListeningTelemetry.swift NeedleLog/DriveRanges.swift NeedleLog/RideHistory.swift Tests/HistoryChecks.swift -o /tmp/needle-log-history-checks
 /tmp/needle-log-history-checks
 ```
 
