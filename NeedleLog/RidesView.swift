@@ -67,7 +67,7 @@ private struct RideDetailView: View {
     @ObservedObject var library: MusicLibrary
 
     var body: some View {
-        let music = ride.musicPlays(from: library.snapshot.plays, through: ride.lastRecordedAt)
+        let music = ride.musicTracks(from: library.snapshot.plays, through: ride.lastRecordedAt)
         let tracks = Dictionary(uniqueKeysWithValues: library.snapshot.tracks.map { ($0.id, $0) })
         List {
             if ride.points.count > 1 {
@@ -88,8 +88,13 @@ private struct RideDetailView: View {
                 let total = music.reduce(0.0) { $0 + $1.seconds }
                 LabeledContent("Time played", value: playbackTime(total))
                 if music.isEmpty { Text("No recorded listening during this ride.").foregroundStyle(.secondary) }
-                ForEach(music) { play in
-                    LabeledContent(tracks[play.trackID]?.title ?? "Unknown track", value: playbackTime(play.seconds))
+                ForEach(music) { song in
+                    let title = tracks[song.id]?.title ?? "Unknown track"
+                    NavigationLink {
+                        RideSongView(ride: ride, song: song, title: title)
+                    } label: {
+                        LabeledContent(title, value: playbackTime(song.seconds))
+                    }
                 }
             }
         }
@@ -98,8 +103,55 @@ private struct RideDetailView: View {
     }
 }
 
+private struct RideSongView: View {
+    let ride: MotorcycleRide
+    let song: RideSong
+    let title: String
+
+    var body: some View {
+        let windows = song.windows
+        let comparison = ride.compareSpeed(during: windows)
+        List {
+            Section("Route during playback") {
+                if comparison.routeSections.isEmpty {
+                    Text("No recorded route between GPS fixes overlapped this song.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    RideTrace(points: ride.points, highlights: comparison.routeSections).frame(height: 190)
+                    LabeledContent("Matched route time", value: rideSeconds(comparison.matchedRouteSeconds))
+                }
+                LabeledContent("Time played", value: rideSeconds(song.seconds))
+                LabeledContent("Play sessions", value: song.plays.count.formatted())
+            }
+
+            Section("Average moving speed") {
+                LabeledContent("During this song", value: rideSpeed(comparison.averageDuringSong))
+                LabeledContent("Rest of the ride", value: rideSpeed(comparison.averageElsewhere))
+                if let songSpeed = comparison.averageDuringSong, let otherSpeed = comparison.averageElsewhere {
+                    let difference = songSpeed - otherSpeed
+                    LabeledContent("Observed difference", value: (difference > 0 ? "+" : "") + rideSpeed(difference))
+                }
+                LabeledContent("Moving GPS time during song", value: rideSeconds(comparison.movingSecondsDuringSong))
+                LabeledContent("Moving GPS time elsewhere", value: rideSeconds(comparison.movingSecondsElsewhere))
+                Text("Roads and traffic can explain speed differences on the same ride.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section("Playback windows") {
+                ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
+                    LabeledContent(window.start.formatted(date: .omitted, time: .standard),
+                                   value: window.end.formatted(date: .omitted, time: .standard))
+                }
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 private struct RideTrace: View {
     let points: [RidePoint]
+    var highlights: [RideRouteSection] = []
 
     var body: some View {
         Canvas { context, size in
@@ -116,20 +168,40 @@ private struct RideTrace: View {
             let minX = x.min() ?? 0, maxX = x.max() ?? 0
             let minY = y.min() ?? 0, maxY = y.max() ?? 0
             let scale = min((size.width - 24) / max(maxX - minX, 0.000001), (size.height - 24) / max(maxY - minY, 0.000001))
+            let screenPoints = plotted.map { point in
+                CGPoint(x: size.width / 2 + (point.x - (minX + maxX) / 2) * scale,
+                        y: size.height / 2 + (point.y - (minY + maxY) / 2) * scale)
+            }
             var path = Path()
-            for (index, point) in plotted.enumerated() {
-                let screen = CGPoint(x: size.width / 2 + (point.x - (minX + maxX) / 2) * scale,
-                                     y: size.height / 2 + (point.y - (minY + maxY) / 2) * scale)
+            for (index, screen) in screenPoints.enumerated() {
                 if index == 0 || points[index].time.timeIntervalSince(points[index - 1].time) > MotorcycleRide.maximumFixGap {
                     path.move(to: screen)
                 } else {
                     path.addLine(to: screen)
                 }
             }
-            context.stroke(path, with: .color(.teal), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+            let style = StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)
+            context.stroke(path, with: .color(highlights.isEmpty ? .teal : .gray.opacity(0.4)), style: style)
+            var highlighted = Path()
+            for leg in highlights {
+                let start = screenPoints[leg.pointIndex]
+                let end = screenPoints[leg.pointIndex + 1]
+                highlighted.move(to: pointBetween(start, end, fraction: leg.startFraction))
+                highlighted.addLine(to: pointBetween(start, end, fraction: leg.endFraction))
+            }
+            context.stroke(highlighted, with: .color(.teal), style: style)
         }
-        .accessibilityLabel("Recorded route outline")
+        .accessibilityLabel(highlights.isEmpty ? "Recorded route outline" : "Route sections highlighted during playback")
     }
+
+    private func pointBetween(_ start: CGPoint, _ end: CGPoint, fraction: Double) -> CGPoint {
+        let fraction = CGFloat(fraction)
+        return CGPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction)
+    }
+}
+
+private func rideSeconds(_ seconds: TimeInterval) -> String {
+    seconds >= 60 ? playbackTime(seconds) : seconds.formatted(.number.precision(.fractionLength(1))) + " s"
 }
 
 private func rideDistance(_ meters: Double) -> String {

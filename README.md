@@ -24,6 +24,8 @@ To run on an iPhone, choose a signing team under **Signing & Capabilities**, set
 
 Open **Rides**, tap **Start Ride** before leaving, and allow location while using the app with Precise Location enabled. You can play music or lock the screen during the ride. Tap **Finish Ride** when you’re done, then open the saved entry to see the route, distance, elapsed and moving time, average moving speed, top GPS speed, and tracks played during the ride. Music time only includes the portion that overlaps the ride.
 
+Tap a song under **Music during the ride** to highlight the corresponding GPS route and see its playback windows. Speed compares time-weighted moving GPS readings while that song played with the rest of the same ride, including other music or silence. Both ends of a speed interval need usable moving speed readings no more than 10 seconds apart. The screen shows how much GPS data each average uses. The result is an observation, since route and traffic can also affect speed.
+
 Needle Log stores routes on the device and stops location updates when the ride finishes. Long GPS gaps are excluded from distance and moving time. If iOS or the user terminates the app during recording, the next launch shows the saved portion as an incomplete ride. To verify background behavior, start a short test ride with music on a physical iPhone, lock the screen, then finish and confirm that location fixes and listening data were saved while locked.
 
 ## Connect Google Drive
