@@ -164,21 +164,18 @@ private struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Appearance") {
-                    Toggle("Show Rides Tab", isOn: $showsRidesTab)
-                }
-
                 Section {
-                    Picker("Playlist Preloading", selection: $playlistPreloadCount) {
-                        Text("Off").tag(0)
-                        ForEach(1...PlaybackController.maxPlaylistPreloadCount, id: \.self) { count in
-                            Text("\(count) \(count == 1 ? "song" : "songs") each way").tag(count)
-                        }
+                    NavigationLink {
+                        appearanceSettings
+                    } label: {
+                        Label("Appearance", systemImage: "paintbrush")
                     }
-                } header: {
-                    Text("Playback")
-                } footer: {
-                    Text("Buffer the start of Google Drive songs before and after the current track, in playback order.")
+
+                    NavigationLink {
+                        playbackSettings
+                    } label: {
+                        Label("Playback", systemImage: "play.circle")
+                    }
                 }
 
                 if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -192,5 +189,28 @@ private struct SettingsView: View {
             }
             .navigationTitle("Settings")
         }
+    }
+
+    private var appearanceSettings: some View {
+        Form {
+            Toggle("Show Rides Tab", isOn: $showsRidesTab)
+        }
+        .navigationTitle("Appearance")
+    }
+
+    private var playbackSettings: some View {
+        Form {
+            Section {
+                Picker("Playlist Preloading", selection: $playlistPreloadCount) {
+                    Text("Off").tag(0)
+                    ForEach(1...PlaybackController.maxPlaylistPreloadCount, id: \.self) { count in
+                        Text("\(count) \(count == 1 ? "song" : "songs") each way").tag(count)
+                    }
+                }
+            } footer: {
+                Text("Buffer the start of Google Drive songs before and after the current track, in playback order.")
+            }
+        }
+        .navigationTitle("Playback")
     }
 }
