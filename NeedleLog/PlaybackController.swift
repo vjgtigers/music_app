@@ -5,6 +5,8 @@ import MediaPlayer
 
 @MainActor
 final class PlaybackController: ObservableObject {
+    static let maxPlaylistPreloadCount = 3
+
     @Published private(set) var currentTrack: Track?
     @Published private(set) var isPlaying = false
     @Published private(set) var position: TimeInterval = 0
@@ -17,9 +19,12 @@ final class PlaybackController: ObservableObject {
     private let audioSession = AVAudioSession.sharedInstance()
     private let commandCenter = MPRemoteCommandCenter.shared()
     private let audio = AVPlayer()
+    private let drivePreloader: DrivePreloader
     private var driveLoader: DriveResourceLoader?
     private var queue: [Track] = []
     private var queueIndex = 0
+    private var isPlaylistQueue = false
+    private var playlistPreloadCount = 0
     private var listeningSession: ListeningSession?
     private var pendingSeek: UUID?
     private var restartAtBeginning = false
@@ -39,6 +44,7 @@ final class PlaybackController: ObservableObject {
     init(library: MusicLibrary, drive: GoogleDriveConnection) {
         self.library = library
         self.drive = drive
+        drivePreloader = DrivePreloader(connection: drive)
         timeObserver = audio.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
@@ -59,10 +65,15 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    func play(_ track: Track, in tracks: [Track]) {
+    func play(_ track: Track, in tracks: [Track], fromPlaylist: Bool = false) {
         guard let index = tracks.firstIndex(where: { $0.id == track.id }) else { return }
         let sameTrack = track.id == currentTrack?.id || (track.driveSource != nil && track.driveSource == currentTrack?.driveSource)
-        start(at: index, in: tracks, cause: sameTrack ? .replay : .selection, origin: .app)
+        start(at: index, in: tracks, fromPlaylist: fromPlaylist, cause: sameTrack ? .replay : .selection, origin: .app)
+    }
+
+    func setPlaylistPreloadCount(_ count: Int) {
+        playlistPreloadCount = min(max(count, 0), Self.maxPlaylistPreloadCount)
+        updatePlaylistPreloading()
     }
 
     func togglePlayback(origin: ListeningOrigin = .app) {
@@ -71,14 +82,14 @@ final class PlaybackController: ObservableObject {
 
     func playNext(origin: ListeningOrigin = .app) {
         guard hasNext else { return }
-        start(at: queueIndex + 1, in: queue, cause: .next, origin: origin)
+        start(at: queueIndex + 1, in: queue, fromPlaylist: isPlaylistQueue, cause: .next, origin: origin)
     }
 
     func playPrevious(origin: ListeningOrigin = .app) {
         if position > 3 || queueIndex == 0 {
             seek(to: 0, origin: origin, cause: .previous)
         } else {
-            start(at: queueIndex - 1, in: queue, cause: .previous, origin: origin)
+            start(at: queueIndex - 1, in: queue, fromPlaylist: isPlaylistQueue, cause: .previous, origin: origin)
         }
     }
 
@@ -117,10 +128,12 @@ final class PlaybackController: ObservableObject {
     }
 
     func stopDrivePlayback() {
+        drivePreloader.clear()
         guard currentTrack?.driveSource != nil else { return }
         detachItem(cause: .signedOut, origin: .app)
         queue = []
         queueIndex = 0
+        isPlaylistQueue = false
         currentTrack = nil
         position = 0
         duration = 0
@@ -130,7 +143,7 @@ final class PlaybackController: ObservableObject {
         updateNowPlaying()
     }
 
-    private func start(at index: Int, in tracks: [Track], cause: ListeningCause, origin: ListeningOrigin) {
+    private func start(at index: Int, in tracks: [Track], fromPlaylist: Bool, cause: ListeningCause, origin: ListeningOrigin) {
         let requested = PlaybackMoment.now
         let selected = tracks[index]
         let asset: AVURLAsset
@@ -141,7 +154,9 @@ final class PlaybackController: ObservableObject {
                 if !isPlaying { releaseAudioSession() }
                 return
             }
-            let remote = DriveResourceLoader(source: source, fileName: selected.fileName, connection: drive)
+            let bufferedStart = fromPlaylist ? drivePreloader.bufferedStart(for: source) : nil
+            let remote = DriveResourceLoader(source: source, fileName: selected.fileName, connection: drive,
+                                             bufferedStart: bufferedStart)
             asset = remote.makeAsset(fileName: selected.fileName)
             loader = remote
         } else if let url = library.url(for: selected), FileManager.default.fileExists(atPath: url.path) {
@@ -157,6 +172,7 @@ final class PlaybackController: ObservableObject {
         let track = library.resolve(selected)
         queue = tracks
         queueIndex = index
+        isPlaylistQueue = fromPlaylist
         currentTrack = track
         position = 0
         duration = track.duration
@@ -181,7 +197,7 @@ final class PlaybackController: ObservableObject {
     private func resume(origin: ListeningOrigin) {
         guard let item = audio.currentItem, let currentTrack, !isPlaying else { return }
         if retryNeeded {
-            start(at: queueIndex, in: queue, cause: .retry, origin: origin)
+            start(at: queueIndex, in: queue, fromPlaylist: isPlaylistQueue, cause: .retry, origin: origin)
             return
         }
         if item.status == .failed {
@@ -327,6 +343,7 @@ final class PlaybackController: ObservableObject {
                       endingAt: reachedEnd && duration > 0 ? duration : nil)
         if !reachedEnd {
             retryNeeded = true
+            if let source = currentTrack?.driveSource { drivePreloader.discard(source) }
             pendingSeek = nil
             item.cancelPendingSeeks()
             playbackIssue = driveLoader?.failure?.localizedDescription ?? "The audio stopped before the end of the track."
@@ -337,7 +354,7 @@ final class PlaybackController: ObservableObject {
         updatePlayerState()
 
         if reachedEnd && hasNext {
-            start(at: queueIndex + 1, in: queue, cause: .autoplay, origin: .system)
+            start(at: queueIndex + 1, in: queue, fromPlaylist: isPlaylistQueue, cause: .autoplay, origin: .system)
         } else {
             releaseAudioSession()
         }
@@ -366,7 +383,28 @@ final class PlaybackController: ObservableObject {
         observeProgress()
         let buffering = isPlaying && (pendingSeek != nil || audio.timeControlStatus != .playing)
         if isBuffering != buffering { isBuffering = buffering }
+        updatePlaylistPreloading()
         updateNowPlaying()
+    }
+
+    private func updatePlaylistPreloading() {
+        guard isPlaylistQueue, playlistPreloadCount > 0, let accountID = drive.account?.id else {
+            drivePreloader.clear()
+            return
+        }
+
+        var nearbySources: [DriveSource] = []
+        var included: Set<DriveSource> = []
+        let currentSource = currentTrack?.driveSource
+        for distance in 1...playlistPreloadCount {
+            for index in [queueIndex + distance, queueIndex - distance] {
+                guard queue.indices.contains(index), let source = queue[index].driveSource,
+                      source.accountID == accountID, source != currentSource,
+                      included.insert(source).inserted else { continue }
+                nearbySources.append(source)
+            }
+        }
+        drivePreloader.update(sources: nearbySources, keeping: currentSource, canFetch: isPlaying && !isBuffering)
     }
 
     private func releaseAudioSession() {

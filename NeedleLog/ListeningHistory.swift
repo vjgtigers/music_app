@@ -10,7 +10,7 @@ struct Track: Identifiable, Codable, Equatable {
     var driveSource: DriveSource? = nil
 }
 
-struct DriveSource: Codable, Equatable {
+struct DriveSource: Codable, Hashable {
     let accountID: String
     let fileID: String
     let mimeType: String

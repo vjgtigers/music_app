@@ -55,6 +55,8 @@ private struct MusicTabs: View {
     let rides: RideRecorder
 
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("showRidesTab") private var showsRidesTab = true
+    @AppStorage("playlistPreloadCount") private var playlistPreloadCount = 0
     @State private var selectedTab = MusicTab.playlists
     @State private var visitedTabs: Set<MusicTab> = [.playlists]
     @State private var showsNowPlaying = false
@@ -77,6 +79,12 @@ private struct MusicTabs: View {
         }
         .sheet(isPresented: $showsNowPlaying) {
             NowPlayingView(player: player)
+        }
+        .onChange(of: showsRidesTab) { _, visible in
+            if !visible && selectedTab == .rides { selectedTab = .playlists }
+        }
+        .onChange(of: playlistPreloadCount, initial: true) { _, count in
+            player.setPlaylistPreloadCount(count)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -112,13 +120,13 @@ private struct MusicTabs: View {
         case .drive: DriveView(connection: drive, library: library, player: player)
         case .history: HistoryView(library: library, player: player)
         case .rides: RidesView(recorder: rides, library: library, player: player)
-        case .settings: SettingsView()
+        case .settings: SettingsView(showsRidesTab: $showsRidesTab, playlistPreloadCount: $playlistPreloadCount)
         }
     }
 
     private var tabBar: some View {
         HStack(spacing: 0) {
-            ForEach(MusicTab.allCases, id: \.self) { tab in
+            ForEach(MusicTab.allCases.filter { showsRidesTab || $0 != .rides }, id: \.self) { tab in
                 Button {
                     visitedTabs.insert(tab)
                     selectedTab = tab
@@ -150,14 +158,36 @@ private struct MusicTabs: View {
 }
 
 private struct SettingsView: View {
+    @Binding var showsRidesTab: Bool
+    @Binding var playlistPreloadCount: Int
+
     var body: some View {
         NavigationStack {
             Form {
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    Link(destination: url) {
-                        Label("App Permissions", systemImage: "hand.raised")
+                Section("Appearance") {
+                    Toggle("Show Rides Tab", isOn: $showsRidesTab)
+                }
+
+                Section {
+                    Picker("Playlist Preloading", selection: $playlistPreloadCount) {
+                        Text("Off").tag(0)
+                        ForEach(1...PlaybackController.maxPlaylistPreloadCount, id: \.self) { count in
+                            Text("\(count) \(count == 1 ? "song" : "songs") each way").tag(count)
+                        }
                     }
-                    .accessibilityHint("Opens Needle Log’s settings in iOS")
+                } header: {
+                    Text("Playback")
+                } footer: {
+                    Text("Buffer the start of Google Drive songs before and after the current track, in playback order.")
+                }
+
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    Section {
+                        Link(destination: url) {
+                            Label("App Permissions", systemImage: "hand.raised")
+                        }
+                        .accessibilityHint("Opens Needle Log’s settings in iOS")
+                    }
                 }
             }
             .navigationTitle("Settings")

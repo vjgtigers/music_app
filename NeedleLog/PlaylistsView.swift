@@ -83,7 +83,7 @@ private struct PlaylistDetailView: View {
                         ForEach(tracks) { track in
                             let canPlay = track.canPlay(inDriveAccount: drive.account?.id)
                             Button {
-                                player.play(track, in: queue)
+                                player.play(track, in: queue, fromPlaylist: true)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(track.title).foregroundStyle(.primary)
@@ -160,7 +160,7 @@ private struct PlaylistDetailView: View {
 
     private func playQueue(_ queue: [Track]) {
         guard let first = queue.first else { return }
-        player.play(first, in: queue)
+        player.play(first, in: queue, fromPlaylist: true)
     }
 }
 
