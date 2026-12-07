@@ -1,5 +1,6 @@
 import Combine
 import SwiftUI
+import UIKit
 
 @main
 @MainActor
@@ -27,6 +28,26 @@ struct NeedleLogApp: App {
     }
 }
 
+private enum MusicTab: String, CaseIterable {
+    case playlists = "Playlists"
+    case library = "Library"
+    case drive = "Drive"
+    case history = "History"
+    case rides = "Rides"
+    case settings = "Settings"
+
+    var icon: String {
+        switch self {
+        case .playlists: "music.note.list"
+        case .library: "music.note"
+        case .drive: "externaldrive"
+        case .history: "clock"
+        case .rides: "location.circle"
+        case .settings: "gearshape"
+        }
+    }
+}
+
 private struct MusicTabs: View {
     let library: MusicLibrary
     let player: PlaybackController
@@ -34,26 +55,25 @@ private struct MusicTabs: View {
     let rides: RideRecorder
 
     @Environment(\.scenePhase) private var scenePhase
+    @State private var selectedTab = MusicTab.playlists
+    @State private var visitedTabs: Set<MusicTab> = [.playlists]
     @State private var showsNowPlaying = false
     @State private var playbackIssue: String?
 
     var body: some View {
-        TabView {
-            LibraryView(library: library, player: player)
-                .safeAreaInset(edge: .bottom, spacing: 0) { playerBar }
-                .tabItem { Label("Library", systemImage: "music.note.list") }
-
-            DriveView(connection: drive, player: player)
-                .safeAreaInset(edge: .bottom, spacing: 0) { playerBar }
-                .tabItem { Label("Drive", systemImage: "externaldrive") }
-
-            HistoryView(library: library, player: player)
-                .safeAreaInset(edge: .bottom, spacing: 0) { playerBar }
-                .tabItem { Label("History", systemImage: "clock") }
-
-            RidesView(recorder: rides, library: library, player: player)
-                .safeAreaInset(edge: .bottom, spacing: 0) { playerBar }
-                .tabItem { Label("Rides", systemImage: "location.circle") }
+        ZStack {
+            ForEach(MusicTab.allCases.filter { visitedTabs.contains($0) }, id: \.self) { tab in
+                screen(for: tab)
+                    .opacity(selectedTab == tab ? 1 : 0)
+                    .allowsHitTesting(selectedTab == tab)
+                    .accessibilityHidden(selectedTab != tab)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                playerBar
+                tabBar
+            }
         }
         .sheet(isPresented: $showsNowPlaying) {
             NowPlayingView(player: player)
@@ -84,7 +104,63 @@ private struct MusicTabs: View {
         }
     }
 
+    @ViewBuilder
+    private func screen(for tab: MusicTab) -> some View {
+        switch tab {
+        case .playlists: PlaylistsView(library: library, drive: drive, player: player)
+        case .library: LibraryView(library: library, player: player)
+        case .drive: DriveView(connection: drive, library: library, player: player)
+        case .history: HistoryView(library: library, player: player)
+        case .rides: RidesView(recorder: rides, library: library, player: player)
+        case .settings: SettingsView()
+        }
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(MusicTab.allCases, id: \.self) { tab in
+                Button {
+                    visitedTabs.insert(tab)
+                    selectedTab = tab
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.icon)
+                            .font(.system(size: 20, weight: .medium))
+                        Text(tab.rawValue)
+                            .font(.caption2)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                    }
+                    .foregroundStyle(selectedTab == tab ? Color.teal : Color.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 49)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.rawValue)
+                .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+            }
+        }
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+
     private var playerBar: some View {
         PlayerBar(player: player) { showsNowPlaying = true }
+    }
+}
+
+private struct SettingsView: View {
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    Link(destination: url) {
+                        Label("App Permissions", systemImage: "hand.raised")
+                    }
+                    .accessibilityHint("Opens Needle Log’s settings in iOS")
+                }
+            }
+            .navigationTitle("Settings")
+        }
     }
 }

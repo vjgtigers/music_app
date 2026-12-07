@@ -26,6 +26,7 @@
 		A10000000000000000000218 /* RideRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000119 /* RideRecorder.swift */; };
 		A10000000000000000000219 /* RidesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000120 /* RidesView.swift */; };
 		A10000000000000000000220 /* RoadComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000121 /* RoadComparison.swift */; };
+		A10000000000000000000223 /* PlaylistsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000124 /* PlaylistsView.swift */; };
 		A10000000000000000000221 /* RideDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000122 /* RideDemo.swift */; };
 		A10000000000000000000222 /* RideReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000123 /* RideReplay.swift */; };
 /* End PBXBuildFile section */
@@ -52,6 +53,7 @@
 		A10000000000000000000119 /* RideRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideRecorder.swift; sourceTree = "<group>"; };
 		A10000000000000000000120 /* RidesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RidesView.swift; sourceTree = "<group>"; };
 		A10000000000000000000121 /* RoadComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadComparison.swift; sourceTree = "<group>"; };
+		A10000000000000000000124 /* PlaylistsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistsView.swift; sourceTree = "<group>"; };
 		A10000000000000000000122 /* RideDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideDemo.swift; sourceTree = "<group>"; };
 		A10000000000000000000123 /* RideReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideReplay.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -82,6 +84,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000101 /* NeedleLogApp.swift */,
+				A10000000000000000000124 /* PlaylistsView.swift */,
 				A10000000000000000000105 /* LibraryView.swift */,
 				A10000000000000000000106 /* HistoryView.swift */,
 				A10000000000000000000107 /* PlayerViews.swift */,
@@ -175,6 +178,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000201 /* NeedleLogApp.swift in Sources */,
+				A10000000000000000000223 /* PlaylistsView.swift in Sources */,
 				A10000000000000000000202 /* ListeningHistory.swift in Sources */,
 				A10000000000000000000203 /* MusicLibrary.swift in Sources */,
 				A10000000000000000000204 /* PlaybackController.swift in Sources */,

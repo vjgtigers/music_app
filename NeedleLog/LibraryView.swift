@@ -6,6 +6,7 @@ struct LibraryView: View {
     let player: PlaybackController
 
     @State private var presentsImporter = false
+    @State private var importIssue: String?
     @State private var search = ""
 
     private var visibleTracks: [Track] {
@@ -44,6 +45,7 @@ struct LibraryView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Plays this song")
+                    .contextMenu { AddToPlaylistMenu(library: library, track: track) }
                 }
             }
             .listStyle(.plain)
@@ -80,18 +82,18 @@ struct LibraryView: View {
         .fileImporter(isPresented: $presentsImporter, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
-                Task { await library.importFiles(urls) }
+                Task { importIssue = await library.importFiles(urls) }
             case .failure:
-                library.importIssue = "Files couldn’t be opened. Try selecting your music again."
+                importIssue = "Files couldn’t be opened. Try selecting your music again."
             }
         }
         .alert("Music import", isPresented: Binding(
-            get: { library.importIssue != nil },
-            set: { if !$0 { library.importIssue = nil } }
+            get: { importIssue != nil },
+            set: { if !$0 { importIssue = nil } }
         )) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(library.importIssue ?? "")
+            Text(importIssue ?? "")
         }
     }
 }

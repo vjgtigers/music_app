@@ -1,0 +1,354 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct PlaylistsView: View {
+    @ObservedObject var library: MusicLibrary
+    @ObservedObject var drive: GoogleDriveConnection
+    let player: PlaybackController
+
+    @State private var path: [UUID] = []
+    @State private var showsNewPlaylist = false
+    @State private var newName = ""
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                playlistStorageIssue(library.storageIssue)
+                if library.snapshot.playlists.isEmpty && library.storageIssue == nil {
+                    ContentUnavailableView("No playlists yet", systemImage: "music.note.list")
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(library.snapshot.playlists) { playlist in
+                    NavigationLink(value: playlist.id) {
+                        Label(playlist.name, systemImage: "music.note.list")
+                    }
+                }
+            }
+            .navigationTitle("Playlists")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("New Playlist", systemImage: "plus") {
+                        newName = ""
+                        showsNewPlaylist = true
+                    }
+                }
+            }
+            .navigationDestination(for: UUID.self) { id in
+                PlaylistDetailView(playlistID: id, library: library, drive: drive, player: player)
+            }
+            .alert("New Playlist", isPresented: $showsNewPlaylist) {
+                TextField("Playlist name", text: $newName)
+                Button("Cancel", role: .cancel) {}
+                Button("Create") {
+                    if let id = library.createPlaylist(named: newName) {
+                        path.append(id)
+                    }
+                }
+                .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+}
+
+private struct PlaylistDetailView: View {
+    let playlistID: UUID
+    @ObservedObject var library: MusicLibrary
+    @ObservedObject var drive: GoogleDriveConnection
+    let player: PlaybackController
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var showsAddSongs = false
+    @State private var showsDeleteConfirmation = false
+
+    var body: some View {
+        if let playlist = library.snapshot.playlists.first(where: { $0.id == playlistID }) {
+            let byID = Dictionary(uniqueKeysWithValues: library.snapshot.tracks.map { ($0.id, $0) })
+            let tracks = playlist.trackIDs.compactMap { byID[$0] }
+            let queue = tracks.filter { $0.canPlay(inDriveAccount: drive.account?.id) }
+            List {
+                playlistStorageIssue(library.storageIssue)
+                Section {
+                    playbackControls(for: queue)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                        .listRowBackground(Color.clear)
+                }
+
+                if tracks.isEmpty {
+                    ContentUnavailableView("No songs yet", systemImage: "music.note",
+                                           description: Text("Choose Add Songs from the playlist options menu."))
+                        .listRowBackground(Color.clear)
+                } else {
+                    Section("Songs") {
+                        ForEach(tracks) { track in
+                            let canPlay = track.canPlay(inDriveAccount: drive.account?.id)
+                            Button {
+                                player.play(track, in: queue)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(track.title).foregroundStyle(.primary)
+                                    Text(canPlay ? track.playlistSubtitle : "Sign in to this song’s Google account to play")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .disabled(!canPlay)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(playlist.name)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Add Songs", systemImage: "plus") { showsAddSongs = true }
+                        Button(role: .destructive) {
+                            showsDeleteConfirmation = true
+                        } label: {
+                            Label("Delete Playlist", systemImage: "trash")
+                        }
+                    } label: {
+                        Label("Playlist Options", systemImage: "ellipsis")
+                            .labelStyle(.iconOnly)
+                    }
+                }
+            }
+            .sheet(isPresented: $showsAddSongs) {
+                PlaylistSongSourcesView(playlistID: playlistID, library: library, drive: drive, player: player)
+            }
+            .alert("Delete “\(playlist.name)”?", isPresented: $showsDeleteConfirmation) {
+                Button("Cancel", role: .cancel) {}
+                Button("Delete Playlist", role: .destructive) {
+                    if library.deletePlaylist(playlistID) {
+                        dismiss()
+                    }
+                }
+            }
+        } else {
+            ContentUnavailableView("Playlist unavailable", systemImage: "music.note.list")
+        }
+    }
+
+    private func playbackControls(for queue: [Track]) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 12))
+
+        return layout {
+            Button {
+                playQueue(queue)
+            } label: {
+                Label("Play", systemImage: "play.fill")
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityLabel("Play playlist")
+
+            Button {
+                playQueue(queue.shuffled())
+            } label: {
+                Label("Shuffle", systemImage: "shuffle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Shuffle playlist")
+        }
+        .controlSize(.large)
+        .disabled(queue.isEmpty)
+    }
+
+    private func playQueue(_ queue: [Track]) {
+        guard let first = queue.first else { return }
+        player.play(first, in: queue)
+    }
+}
+
+private struct PlaylistSongSourcesView: View {
+    private enum Source: Hashable {
+        case drive
+        case library
+    }
+
+    let playlistID: UUID
+    @ObservedObject var library: MusicLibrary
+    @ObservedObject var drive: GoogleDriveConnection
+    let player: PlaybackController
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var path = NavigationPath()
+    @State private var driveSelection: [DriveFile] = []
+    @State private var showsFiles = false
+    @State private var importIssue: String?
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                NavigationLink(value: Source.drive) {
+                    Label("Google Drive", systemImage: "externaldrive")
+                }
+                Button {
+                    showsFiles = true
+                } label: {
+                    Label("Files", systemImage: "folder")
+                }
+                .disabled(!library.canImport)
+                .accessibilityHint("Browse On My iPhone, iCloud Drive, and other Files locations")
+
+                NavigationLink(value: Source.library) {
+                    Label("Library", systemImage: "music.note.list")
+                }
+
+                if library.isImporting {
+                    ProgressView("Adding songs…")
+                }
+            }
+            .disabled(library.isImporting)
+            .navigationTitle("Add Songs From")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(library.isImporting)
+                }
+            }
+            .navigationDestination(for: Source.self) { source in
+                switch source {
+                case .drive:
+                    DriveBrowser(connection: drive, library: library, player: player,
+                                 playlist: DrivePlaylistDestination(id: playlistID, selection: $driveSelection,
+                                                                    finish: { dismiss() }))
+                case .library:
+                    AddLibrarySongsView(playlistID: playlistID, library: library, finish: { dismiss() })
+                }
+            }
+        }
+        .interactiveDismissDisabled(library.isImporting)
+        .onChange(of: drive.account?.id) { _, _ in
+            driveSelection.removeAll()
+            if path.count > 1 {
+                path.removeLast(path.count - 1)
+            }
+        }
+        .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                Task {
+                    importIssue = await library.importFiles(urls, intoPlaylist: playlistID)
+                    if importIssue == nil { dismiss() }
+                }
+            case .failure:
+                importIssue = "Files couldn’t be opened. Try selecting your music again."
+            }
+        }
+        .alert("Music import", isPresented: Binding(
+            get: { importIssue != nil },
+            set: { if !$0 { importIssue = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importIssue ?? "")
+        }
+    }
+}
+
+private struct AddLibrarySongsView: View {
+    let playlistID: UUID
+    @ObservedObject var library: MusicLibrary
+    let finish: () -> Void
+
+    @State private var selection: Set<UUID> = []
+
+    private var availableTracks: [Track] {
+        let included = Set(library.snapshot.playlists.first { $0.id == playlistID }?.trackIDs ?? [])
+        return library.snapshot.tracks
+            .filter { $0.driveSource == nil && !included.contains($0.id) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    var body: some View {
+        let tracks = availableTracks
+        let tracksToAdd = tracks.filter { selection.contains($0.id) }
+
+        List {
+            playlistStorageIssue(library.storageIssue)
+            if tracks.isEmpty {
+                ContentUnavailableView("No library songs to add", systemImage: "music.note",
+                                       description: Text("Choose Files or Google Drive to add music from another source."))
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(tracks) { track in
+                Button {
+                    if !selection.insert(track.id).inserted {
+                        selection.remove(track.id)
+                    }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(track.title).foregroundStyle(.primary)
+                            Text(track.playlistSubtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if selection.contains(track.id) {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(.teal)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                }
+                .accessibilityAddTraits(selection.contains(track.id) ? .isSelected : [])
+            }
+        }
+        .navigationTitle("Library")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Add") {
+                    if library.addTracks(tracksToAdd, toPlaylist: playlistID) {
+                        finish()
+                    }
+                }
+                .disabled(tracksToAdd.isEmpty)
+            }
+        }
+    }
+}
+
+struct AddToPlaylistMenu: View {
+    @ObservedObject var library: MusicLibrary
+    let track: Track
+
+    var body: some View {
+        let trackID = library.resolve(track).id
+
+        Menu("Add to Playlist", systemImage: "text.badge.plus") {
+            ForEach(library.snapshot.playlists) { playlist in
+                Button(playlist.name) {
+                    library.addTracks([track], toPlaylist: playlist.id)
+                }
+                .disabled(playlist.trackIDs.contains(trackID))
+            }
+        }
+        .disabled(library.snapshot.playlists.isEmpty)
+    }
+}
+
+@ViewBuilder
+private func playlistStorageIssue(_ message: String?) -> some View {
+    if let message {
+        Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+    }
+}
+
+private extension Track {
+    var playlistSubtitle: String {
+        artist ?? (driveSource == nil ? "Unknown artist" : "Google Drive")
+    }
+
+    func canPlay(inDriveAccount accountID: String?) -> Bool {
+        guard let driveSource else { return true }
+        return driveSource.accountID == accountID
+    }
+}

@@ -2,8 +2,9 @@ import Combine
 import CoreLocation
 import UIKit
 
+// Core Location calls the delegate on the run loop where its manager was created.
 @MainActor
-final class RideRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     @Published private(set) var activeRide: MotorcycleRide?
     @Published private(set) var rides: [MotorcycleRide] = []
     @Published private(set) var isStarting = false

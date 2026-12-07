@@ -7,7 +7,6 @@ final class MusicLibrary: ObservableObject {
     @Published private(set) var snapshot = LibrarySnapshot()
     @Published private(set) var isImporting = false
     @Published private(set) var storageIssue: String?
-    @Published var importIssue: String?
 
     private let importer = AudioImporter()
     private var storage: LibraryStorage?
@@ -31,8 +30,47 @@ final class MusicLibrary: ObservableObject {
     }
 
     func resolve(_ track: Track) -> Track {
+        resolve(track, in: snapshot.tracks)
+    }
+
+    func createPlaylist(named name: String) -> UUID? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+
+        var updated = snapshot
+        let playlist = Playlist(id: UUID(), name: name)
+        updated.playlists.append(playlist)
+        return savePlaylistChanges(updated) ? playlist.id : nil
+    }
+
+    func deletePlaylist(_ playlistID: UUID) -> Bool {
+        guard let index = snapshot.playlists.firstIndex(where: { $0.id == playlistID }) else { return false }
+
+        var updated = snapshot
+        updated.playlists.remove(at: index)
+        return savePlaylistChanges(updated)
+    }
+
+    @discardableResult
+    func addTracks(_ tracks: [Track], toPlaylist playlistID: UUID) -> Bool {
+        guard let index = snapshot.playlists.firstIndex(where: { $0.id == playlistID }) else { return false }
+        var updated = snapshot
+        var included = Set(updated.playlists[index].trackIDs)
+        for track in tracks {
+            let track = resolve(track, in: updated.tracks)
+            guard included.insert(track.id).inserted else { continue }
+            if !updated.tracks.contains(where: { $0.id == track.id }) {
+                guard track.driveSource != nil else { continue }
+                updated.tracks.append(track)
+            }
+            updated.playlists[index].trackIDs.append(track.id)
+        }
+        return updated == snapshot || savePlaylistChanges(updated)
+    }
+
+    private func resolve(_ track: Track, in tracks: [Track]) -> Track {
         guard let source = track.driveSource else { return track }
-        let saved = snapshot.tracks.first {
+        let saved = tracks.first {
             $0.driveSource?.accountID == source.accountID && $0.driveSource?.fileID == source.fileID
         }
         guard let saved else { return track }
@@ -40,8 +78,25 @@ final class MusicLibrary: ObservableObject {
                      album: saved.album, duration: saved.duration, driveSource: source)
     }
 
-    func importFiles(_ sources: [URL]) async {
-        guard canImport, let storage, !sources.isEmpty else { return }
+    private func savePlaylistChanges(_ updated: LibrarySnapshot) -> Bool {
+        guard let storage else { return false }
+        do {
+            try storage.save(updated)
+            snapshot = updated
+            hasUnsavedPlays = false
+            storageIssue = nil
+            return true
+        } catch {
+            storageIssue = "Playlist changes couldn’t be saved. Check your available storage and try again."
+            return false
+        }
+    }
+
+    func importFiles(_ sources: [URL], intoPlaylist playlistID: UUID? = nil) async -> String? {
+        guard !sources.isEmpty else { return nil }
+        guard canImport, let storage else {
+            return storageIssue ?? "Another music import is already in progress."
+        }
         isImporting = true
         defer { isImporting = false }
 
@@ -58,6 +113,13 @@ final class MusicLibrary: ObservableObject {
         if !imported.isEmpty {
             var updated = snapshot
             updated.tracks.append(contentsOf: imported)
+            if let playlistID {
+                guard let index = updated.playlists.firstIndex(where: { $0.id == playlistID }) else {
+                    await importer.removeCopies(imported, from: storage.audioFolder)
+                    return "This playlist is no longer available."
+                }
+                updated.playlists[index].trackIDs.append(contentsOf: imported.map(\.id))
+            }
             do {
                 try storage.save(updated)
                 snapshot = updated
@@ -65,18 +127,15 @@ final class MusicLibrary: ObservableObject {
                 storageIssue = nil
             } catch {
                 await importer.removeCopies(imported, from: storage.audioFolder)
-                importIssue = "The imported songs couldn’t be saved. Check your available storage and try again."
-                return
+                return "The imported songs couldn’t be saved. Check your available storage and try again."
             }
         }
 
-        if let firstFailure = failed.first {
-            if failed.count == 1 {
-                importIssue = "Couldn’t import \(firstFailure). Check that it’s a playable audio file and available in Files."
-            } else {
-                importIssue = "Imported \(imported.count) of \(sources.count) files. Check that the remaining files are playable and available in Files."
-            }
+        guard let firstFailure = failed.first else { return nil }
+        if failed.count == 1 {
+            return "Couldn’t import \(firstFailure). Check that it’s a playable audio file and available in Files."
         }
+        return "Imported \(imported.count) of \(sources.count) files. Check that the remaining files are playable and available in Files."
     }
 
     func record(_ play: ListeningPlay, for track: Track) {

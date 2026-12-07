@@ -3,42 +3,66 @@ import SwiftUI
 
 struct DriveView: View {
     @ObservedObject var connection: GoogleDriveConnection
+    let library: MusicLibrary
     let player: PlaybackController
     @State private var path: [DriveFile] = []
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group {
-                if let account = connection.account {
-                    DriveFolderView(id: "root", name: "My Drive", account: account, connection: connection, player: player)
-                        .id(account.id)
-                } else {
-                    connectionScreen
-                        .navigationTitle("Drive")
-                }
+            DriveBrowser(connection: connection, library: library, player: player)
+        }
+        .onChange(of: connection.account?.id) { _, _ in path.removeAll() }
+    }
+}
+
+struct DrivePlaylistDestination {
+    let id: UUID
+    let selection: Binding<[DriveFile]>
+    let finish: () -> Void
+}
+
+struct DriveBrowser: View {
+    @ObservedObject var connection: GoogleDriveConnection
+    let library: MusicLibrary
+    let player: PlaybackController
+    var playlist: DrivePlaylistDestination? = nil
+
+    var body: some View {
+        Group {
+            if let account = connection.account {
+                folder(id: "root", name: "My Drive", account: account)
+                    .id(account.id)
+            } else {
+                connectionScreen
+                    .navigationTitle(playlist == nil ? "Drive" : "Google Drive")
             }
-            .navigationDestination(for: DriveFile.self) { folder in
-                if let account = connection.account {
-                    DriveFolderView(id: folder.id, name: folder.name, account: account, connection: connection, player: player)
-                }
+        }
+        .navigationDestination(for: DriveFile.self) { entry in
+            if let account = connection.account {
+                folder(id: entry.id, name: entry.name, account: account)
             }
-            .toolbar {
-                if let account = connection.account {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            if let email = account.email { Text(email) }
-                            Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") {
-                                player.stopDrivePlayback()
-                                connection.signOut()
-                            }
-                        } label: {
-                            Label("Google account", systemImage: "person.crop.circle")
+        }
+        .toolbar {
+            if playlist == nil, let account = connection.account {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if let email = account.email { Text(email) }
+                        Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") {
+                            player.stopDrivePlayback()
+                            connection.signOut()
                         }
+                    } label: {
+                        Label("Google account", systemImage: "person.crop.circle")
                     }
                 }
             }
         }
-        .onChange(of: connection.account?.id) { _, _ in path.removeAll() }
+    }
+
+    private func folder(id: String, name: String, account: DriveAccount) -> some View {
+        DriveFolderView(id: id, name: name, account: account, connection: connection,
+                        library: library, player: player, playlist: playlist,
+                        selection: playlist?.selection ?? .constant([]))
     }
 
     @ViewBuilder
@@ -52,7 +76,9 @@ struct DriveView: View {
             ContentUnavailableView {
                 Label("Connect Google Drive", systemImage: "externaldrive")
             } description: {
-                Text(connection.connectionIssue ?? "Sign in to browse and play audio files from My Drive.")
+                Text(connection.connectionIssue ?? (playlist == nil
+                    ? "Sign in to browse and play audio files from My Drive."
+                    : "Sign in to choose songs from My Drive."))
             } actions: {
                 GoogleSignInButton {
                     Task { await connection.signIn() }
@@ -68,7 +94,10 @@ private struct DriveFolderView: View {
     let name: String
     let account: DriveAccount
     let connection: GoogleDriveConnection
+    @ObservedObject var library: MusicLibrary
     let player: PlaybackController
+    let playlist: DrivePlaylistDestination?
+    @Binding var selection: [DriveFile]
 
     @State private var files: [DriveFile]?
     @State private var isLoading = false
@@ -77,7 +106,14 @@ private struct DriveFolderView: View {
     var body: some View {
         let folders = (files ?? []).filter(\.isFolder)
         let songs = (files ?? []).filter { !$0.isFolder }
+        let addedFileIDs = playlistFileIDs
+        let selectedFileIDs = Set(selection.map(\.id))
+        let selectableSongs = songs.filter { $0.canStream && !addedFileIDs.contains($0.id) }
+        let allSelected = !selectableSongs.isEmpty && selectableSongs.allSatisfy { selectedFileIDs.contains($0.id) }
         List {
+            if let issue = library.storageIssue {
+                Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
             if let issue, files != nil {
                 Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
@@ -91,11 +127,8 @@ private struct DriveFolderView: View {
             if !songs.isEmpty {
                 Section("Music") {
                     ForEach(songs) { song in
-                        Button { play(song, in: songs) } label: {
-                            Label(song.name, systemImage: "music.note")
-                        }
-                        .disabled(!song.canStream)
-                        .accessibilityHint(song.canStream ? "Streams this song from Drive" : "Drive does not allow playback of this file")
+                        songRow(song, in: songs, alreadyAdded: addedFileIDs.contains(song.id),
+                                isSelected: selectedFileIDs.contains(song.id))
                     }
                 }
             }
@@ -116,8 +149,89 @@ private struct DriveFolderView: View {
             }
         }
         .navigationTitle(name)
+        .toolbar {
+            if let playlist {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button(allSelected ? "Deselect All" : "Select All") {
+                        toggleFolderSelection(selectableSongs)
+                    }
+                    .disabled(selectableSongs.isEmpty)
+
+                    Button(selection.isEmpty ? "Add" : "Add (\(selection.count))") {
+                        guard !selection.isEmpty, connection.account?.id == account.id else { return }
+                        if library.addTracks(selection.map { track(for: $0) }, toPlaylist: playlist.id) {
+                            playlist.finish()
+                        }
+                    }
+                    .disabled(selection.isEmpty)
+                }
+            }
+        }
         .task { if files == nil { await load() } }
         .refreshable { await load() }
+    }
+
+    private var playlistFileIDs: Set<String> {
+        guard let playlist, let saved = library.snapshot.playlists.first(where: { $0.id == playlist.id }) else {
+            return []
+        }
+        let trackIDs = Set(saved.trackIDs)
+        return Set(library.snapshot.tracks.compactMap { track in
+            guard trackIDs.contains(track.id), let source = track.driveSource, source.accountID == account.id else {
+                return nil
+            }
+            return source.fileID
+        })
+    }
+
+    @ViewBuilder
+    private func songRow(_ song: DriveFile, in songs: [DriveFile], alreadyAdded: Bool, isSelected: Bool) -> some View {
+        if playlist != nil {
+            Button {
+                if let index = selection.firstIndex(where: { $0.id == song.id }) {
+                    selection.remove(at: index)
+                } else {
+                    selection.append(song)
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: isSelected || alreadyAdded ? "checkmark.square.fill" : "square")
+                        .foregroundStyle(isSelected && !alreadyAdded ? Color.teal : Color.secondary)
+                        .accessibilityHidden(true)
+                    Text(song.name)
+                    Spacer(minLength: 0)
+                    if alreadyAdded {
+                        Text("Added").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(alreadyAdded || !song.canStream)
+            .accessibilityValue(alreadyAdded ? "Already in playlist" : (isSelected ? "Selected" : "Not selected"))
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        } else {
+            Button { play(song, in: songs) } label: {
+                Label(song.name, systemImage: "music.note")
+            }
+            .disabled(!song.canStream)
+            .accessibilityHint(song.canStream ? "Streams this song from Drive" : "Drive does not allow playback of this file")
+            .contextMenu {
+                if song.canStream {
+                    AddToPlaylistMenu(library: library, track: track(for: song))
+                }
+            }
+        }
+    }
+
+    private func toggleFolderSelection(_ songs: [DriveFile]) {
+        let folderIDs = Set(songs.map(\.id))
+        let selectedIDs = Set(selection.map(\.id))
+        if folderIDs.isSubset(of: selectedIDs) {
+            selection.removeAll { folderIDs.contains($0.id) }
+        } else {
+            selection.append(contentsOf: songs.filter { !selectedIDs.contains($0.id) })
+        }
     }
 
     private func load() async {
@@ -138,12 +252,14 @@ private struct DriveFolderView: View {
     }
 
     private func play(_ song: DriveFile, in songs: [DriveFile]) {
-        let tracks = songs.filter(\.canStream).map { entry in
-            Track(id: UUID(), fileName: entry.name, title: (entry.name as NSString).deletingPathExtension,
-                  artist: nil, album: nil, duration: 0,
-                  driveSource: DriveSource(accountID: account.id, fileID: entry.id, mimeType: entry.mimeType))
-        }
+        let tracks = songs.filter(\.canStream).map { track(for: $0) }
         guard let selected = tracks.first(where: { $0.driveSource?.fileID == song.id }) else { return }
         player.play(selected, in: tracks)
+    }
+
+    private func track(for file: DriveFile) -> Track {
+        Track(id: UUID(), fileName: file.name, title: (file.name as NSString).deletingPathExtension,
+              artist: nil, album: nil, duration: 0,
+              driveSource: DriveSource(accountID: account.id, fileID: file.id, mimeType: file.mimeType))
     }
 }

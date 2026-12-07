@@ -40,9 +40,33 @@ enum ListeningCSV: String, CaseIterable {
     }
 }
 
+struct Playlist: Identifiable, Codable, Equatable {
+    let id: UUID
+    let name: String
+    var trackIDs: [UUID] = []
+}
+
 struct LibrarySnapshot: Codable, Equatable {
-    var tracks: [Track] = []
-    var plays: [ListeningPlay] = []
+    var tracks: [Track]
+    var plays: [ListeningPlay]
+    var playlists: [Playlist]
+
+    private enum CodingKeys: String, CodingKey {
+        case tracks, plays, playlists
+    }
+
+    init(tracks: [Track] = [], plays: [ListeningPlay] = [], playlists: [Playlist] = []) {
+        self.tracks = tracks
+        self.plays = plays
+        self.playlists = playlists
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        tracks = try values.decode([Track].self, forKey: .tracks)
+        plays = try values.decode([ListeningPlay].self, forKey: .plays)
+        playlists = try values.decodeIfPresent([Playlist].self, forKey: .playlists) ?? []
+    }
 
     mutating func record(_ play: ListeningPlay) {
         guard play.isRecordable else { return }
