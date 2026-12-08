@@ -1,3 +1,4 @@
+import MediaPlayer
 import SwiftUI
 import UIKit
 
@@ -253,8 +254,12 @@ struct NowPlayingView: View {
             }
 
             progressControls
-            ZStack(alignment: .trailing) {
-                transportControls.padding(.horizontal, 44)
+            transportControls
+            HStack(spacing: 12) {
+                MediaVolumeSlider()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+
                 Button {
                     dismiss()
                 } label: {
@@ -333,6 +338,18 @@ struct NowPlayingView: View {
         .font(.title2)
         .frame(maxWidth: .infinity)
     }
+}
+
+private struct MediaVolumeSlider: UIViewRepresentable {
+    func makeUIView(context: Context) -> MPVolumeView {
+        let volume = MPVolumeView()
+        // MediaPlayer still uses this property to show the volume slider by itself.
+        volume.showsRouteButton = false
+        volume.tintColor = .systemTeal
+        return volume
+    }
+
+    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
 }
 
 func playbackTime(_ seconds: TimeInterval) -> String {
