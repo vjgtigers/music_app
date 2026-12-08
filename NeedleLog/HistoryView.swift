@@ -79,19 +79,22 @@ struct HistoryView: View {
     }
 
     private func historyRow(_ play: ListeningPlay, track: Track?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(track?.title ?? "Unknown track").font(.headline)
-            Text(track?.artist ?? "Unknown artist").foregroundStyle(.secondary)
-            if let date = play.recordDate {
-                Text(date.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Text(listeningSummary(for: play))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-            if track?.driveSource != nil {
-                Label("Google Drive", systemImage: "externaldrive")
-                    .font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 12) {
+            TrackThumbnail(track: track)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(track?.title ?? "Unknown track").font(.headline)
+                Text(track?.artist ?? "Unknown artist").foregroundStyle(.secondary)
+                if let date = play.recordDate {
+                    Text(date.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Text(listeningSummary(for: play))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if track?.driveSource != nil {
+                    Label("Google Drive", systemImage: "externaldrive")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.vertical, 4)

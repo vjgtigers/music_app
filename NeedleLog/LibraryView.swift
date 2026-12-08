@@ -30,8 +30,7 @@ struct LibraryView: View {
                         player.play(track, in: tracks)
                     } label: {
                         HStack(spacing: 12) {
-                            TrackArtwork()
-                                .frame(width: 44, height: 44)
+                            TrackThumbnail(track: track)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(track.title)
                                     .foregroundStyle(.primary)
@@ -54,7 +53,7 @@ struct LibraryView: View {
                     ContentUnavailableView {
                         Label("Your library is empty", systemImage: "music.note.list")
                     } description: {
-                        Text("Choose audio files from Files to listen offline.")
+                        Text("Choose music files from Files to listen offline.")
                     } actions: {
                         Button("Import music") { presentsImporter = true }
                             .buttonStyle(.borderedProminent)
@@ -79,7 +78,7 @@ struct LibraryView: View {
                 }
             }
         }
-        .fileImporter(isPresented: $presentsImporter, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $presentsImporter, allowedContentTypes: [.audio, .movie], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
                 Task { importIssue = await library.importFiles(urls) }

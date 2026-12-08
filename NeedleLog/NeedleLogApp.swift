@@ -7,20 +7,24 @@ import UIKit
 struct NeedleLogApp: App {
     @StateObject private var library: MusicLibrary
     @StateObject private var drive: GoogleDriveConnection
+    @StateObject private var artwork: TrackArtworkStore
     @StateObject private var player: PlaybackController
     @StateObject private var rides = RideRecorder()
 
     init() {
         let library = MusicLibrary()
         let drive = GoogleDriveConnection()
+        let artwork = TrackArtworkStore()
         _library = StateObject(wrappedValue: library)
         _drive = StateObject(wrappedValue: drive)
-        _player = StateObject(wrappedValue: PlaybackController(library: library, drive: drive))
+        _artwork = StateObject(wrappedValue: artwork)
+        _player = StateObject(wrappedValue: PlaybackController(library: library, drive: drive, artwork: artwork))
     }
 
     var body: some Scene {
         WindowGroup {
             MusicTabs(library: library, player: player, drive: drive, rides: rides)
+                .environmentObject(artwork)
                 .tint(.teal)
                 .task { await drive.restore() }
                 .onOpenURL { drive.openCallback($0) }

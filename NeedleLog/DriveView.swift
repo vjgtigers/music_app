@@ -186,6 +186,7 @@ private struct DriveFolderView: View {
 
     @ViewBuilder
     private func songRow(_ song: DriveFile, in songs: [DriveFile], alreadyAdded: Bool, isSelected: Bool) -> some View {
+        let artworkKey = TrackArtworkKey(driveAccountID: account.id, fileID: song.id)
         if playlist != nil {
             Button {
                 if let index = selection.firstIndex(where: { $0.id == song.id }) {
@@ -198,6 +199,7 @@ private struct DriveFolderView: View {
                     Image(systemName: isSelected || alreadyAdded ? "checkmark.square.fill" : "square")
                         .foregroundStyle(isSelected && !alreadyAdded ? Color.teal : Color.secondary)
                         .accessibilityHidden(true)
+                    TrackThumbnail(key: artworkKey)
                     Text(song.name)
                     Spacer(minLength: 0)
                     if alreadyAdded {
@@ -212,7 +214,10 @@ private struct DriveFolderView: View {
             .accessibilityAddTraits(isSelected ? .isSelected : [])
         } else {
             Button { play(song, in: songs) } label: {
-                Label(song.name, systemImage: "music.note")
+                HStack(spacing: 12) {
+                    TrackThumbnail(key: artworkKey)
+                    Text(song.name)
+                }
             }
             .disabled(!song.canStream)
             .accessibilityHint(song.canStream ? "Streams this song from Drive" : "Drive does not allow playback of this file")

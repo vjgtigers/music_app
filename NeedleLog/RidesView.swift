@@ -109,11 +109,19 @@ private struct RideDetailView: View {
                 LabeledContent("Time played", value: playbackTime(total))
                 if music.isEmpty { Text("No recorded listening during this ride.").foregroundStyle(.secondary) }
                 ForEach(music) { song in
-                    let title = tracks[song.id]?.title ?? "Unknown track"
+                    let track = tracks[song.id]
+                    let title = track?.title ?? "Unknown track"
                     NavigationLink {
                         RideSongView(ride: ride, song: song, title: title, rides: rides, plays: history.plays, isDemo: isDemo)
                     } label: {
-                        LabeledContent(title, value: playbackTime(song.seconds))
+                        LabeledContent {
+                            Text(playbackTime(song.seconds))
+                        } label: {
+                            HStack(spacing: 12) {
+                                TrackThumbnail(track: track)
+                                Text(title)
+                            }
+                        }
                     }
                 }
             }
@@ -338,12 +346,15 @@ private struct RideReplayView: View {
                                 offset = action.offset
                                 withAnimation { scroll.scrollTo("timeline", anchor: .top) }
                             } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    let distance = action.seekDistance.map { " · " + rideSeconds($0) } ?? ""
-                                    Text(action.title + distance).foregroundStyle(.primary)
-                                    let track = timeline.tracks[action.trackID]?.title ?? "Unknown track"
-                                    Text(playbackTime(action.offset) + " · " + track)
-                                        .font(.caption).foregroundStyle(.secondary)
+                                let track = timeline.tracks[action.trackID]
+                                HStack(spacing: 12) {
+                                    TrackThumbnail(track: track)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        let distance = action.seekDistance.map { " · " + rideSeconds($0) } ?? ""
+                                        Text(action.title + distance).foregroundStyle(.primary)
+                                        Text(playbackTime(action.offset) + " · " + (track?.title ?? "Unknown track"))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         }

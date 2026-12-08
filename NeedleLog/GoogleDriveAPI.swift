@@ -13,13 +13,16 @@ struct DriveFile: Decodable, Identifiable, Hashable {
     var isFolder: Bool { mimeType == "application/vnd.google-apps.folder" }
     var canStream: Bool { capabilities?.canDownload != false }
 
-    var isAudio: Bool {
+    var isPlayableMedia: Bool {
         guard !mimeType.hasPrefix("application/vnd.google-apps.") else { return false }
         let fileExtension = (name as NSString).pathExtension.lowercased()
         return mimeType.hasPrefix("audio/") || Self.audioExtensions.contains(fileExtension)
+            || Self.videoTypes.contains(mimeType) || Self.videoExtensions.contains(fileExtension)
     }
 
     private static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "alac", "caf"]
+    private static let videoTypes: Set<String> = ["video/mp4", "video/x-m4v", "video/quicktime"]
+    private static let videoExtensions: Set<String> = ["mp4", "m4v", "mov"]
 }
 
 enum DriveError: LocalizedError {
@@ -78,7 +81,7 @@ enum GoogleDriveAPI {
             guard let response = response as? HTTPURLResponse else { throw DriveError.invalidResponse }
             guard response.statusCode == 200 else { throw error(for: response.statusCode) }
             let page = try JSONDecoder().decode(ListPage.self, from: data)
-            files.append(contentsOf: (page.files ?? []).filter { $0.isFolder || $0.isAudio })
+            files.append(contentsOf: (page.files ?? []).filter { $0.isFolder || $0.isPlayableMedia })
             pageToken = page.nextPageToken.flatMap { $0.isEmpty ? nil : $0 }
         } while pageToken != nil
         return files

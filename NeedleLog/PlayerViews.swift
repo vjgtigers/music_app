@@ -1,18 +1,67 @@
 import SwiftUI
+import UIKit
 
 struct TrackArtwork: View {
+    let key: TrackArtworkKey?
+    @EnvironmentObject private var artwork: TrackArtworkStore
+    @State private var loadedKey: TrackArtworkKey?
+    @State private var image: UIImage?
+
+    init(key: TrackArtworkKey?) {
+        self.key = key
+    }
+
+    init(track: Track?) {
+        self.init(key: track.map { TrackArtworkKey(track: $0) })
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let size = min(geometry.size.width, geometry.size.height)
             ZStack {
-                RoundedRectangle(cornerRadius: size * 0.20)
-                    .fill(Color.teal.gradient)
-                Image(systemName: "music.note")
-                    .font(.system(size: size * 0.38, weight: .semibold))
-                    .foregroundStyle(.white)
+                if loadedKey == key, let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Rectangle().fill(Color.teal.gradient)
+                    Image(systemName: "music.note")
+                        .font(.system(size: size * 0.38, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
             }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.20))
+        }
+        .task(id: key) {
+            guard let key else { return }
+            let saved = await artwork.image(for: key)
+            guard !Task.isCancelled else { return }
+            loadedKey = key
+            image = artwork.cachedImage(for: key) ?? saved
+        }
+        .onReceive(artwork.updates) { updated in
+            guard updated == key else { return }
+            loadedKey = updated
+            image = artwork.cachedImage(for: updated)
         }
         .accessibilityHidden(true)
+    }
+}
+
+struct TrackThumbnail: View {
+    let key: TrackArtworkKey?
+
+    init(key: TrackArtworkKey?) {
+        self.key = key
+    }
+
+    init(track: Track?) {
+        self.init(key: track.map { TrackArtworkKey(track: $0) })
+    }
+
+    var body: some View {
+        TrackArtwork(key: key).frame(width: 44, height: 44)
     }
 }
 
@@ -25,7 +74,7 @@ struct PlayerBar: View {
             HStack(spacing: 8) {
                 Button(action: showNowPlaying) {
                     HStack(spacing: 10) {
-                        TrackArtwork().frame(width: 38, height: 38)
+                        TrackArtwork(track: track).frame(width: 38, height: 38)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(track.title).font(.subheadline.weight(.semibold))
                             Text(player.isBuffering ? "Buffering…" : (track.artist ?? "Unknown artist"))
@@ -71,7 +120,7 @@ struct NowPlayingView: View {
             ScrollView {
                 if let track = player.currentTrack {
                     VStack(alignment: .leading, spacing: 24) {
-                        TrackArtwork()
+                        TrackArtwork(track: track)
                             .aspectRatio(1, contentMode: .fit)
 
                         VStack(alignment: .leading, spacing: 5) {

@@ -85,11 +85,14 @@ private struct PlaylistDetailView: View {
                             Button {
                                 player.play(track, in: queue, fromPlaylist: true)
                             } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(track.title).foregroundStyle(.primary)
-                                    Text(canPlay ? track.playlistSubtitle : "Sign in to this song’s Google account to play")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
+                                HStack(spacing: 12) {
+                                    TrackThumbnail(track: track)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(track.title).foregroundStyle(.primary)
+                                        Text(canPlay ? track.playlistSubtitle : "Sign in to this song’s Google account to play")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             .disabled(!canPlay)
@@ -230,7 +233,7 @@ private struct PlaylistSongSourcesView: View {
                 path.removeLast(path.count - 1)
             }
         }
-        .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.audio, .movie], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
                 Task {
@@ -283,7 +286,8 @@ private struct AddLibrarySongsView: View {
                         selection.remove(track.id)
                     }
                 } label: {
-                    HStack {
+                    HStack(spacing: 12) {
+                        TrackThumbnail(track: track)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(track.title).foregroundStyle(.primary)
                             Text(track.playlistSubtitle)

@@ -20,7 +20,7 @@ final class DriveResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
         self.connection = connection
         self.bufferedStart = bufferedStart
         resourceLength = bufferedStart?.resourceLength
-        let fromMIME = UTType(mimeType: source.mimeType, conformingTo: .audio)
+        let fromMIME = UTType(mimeType: source.mimeType)
         let fromExtension = UTType(filenameExtension: (fileName as NSString).pathExtension, conformingTo: .audio)
         contentType = (fromExtension ?? fromMIME ?? .audio).identifier
     }

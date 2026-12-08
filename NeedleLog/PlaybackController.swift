@@ -16,6 +16,7 @@ final class PlaybackController: ObservableObject {
 
     private let library: MusicLibrary
     private let drive: GoogleDriveConnection
+    private let artwork: TrackArtworkStore
     private let audioSession = AVAudioSession.sharedInstance()
     private let commandCenter = MPRemoteCommandCenter.shared()
     private let audio = AVPlayer()
@@ -35,15 +36,17 @@ final class PlaybackController: ObservableObject {
     private var itemObservers: [NSKeyValueObservation] = []
     private var itemNotifications: [NSObjectProtocol] = []
     private var tagTask: Task<Void, Never>?
+    private var artworkTask: Task<Void, Never>?
     private var notificationTokens: [NSObjectProtocol] = []
     private var commandTargets: [(MPRemoteCommand, Any)] = []
 
     var hasNext: Bool { queue.indices.contains(queueIndex + 1) }
     var recordingPlayID: UUID? { listeningSession?.id }
 
-    init(library: MusicLibrary, drive: GoogleDriveConnection) {
+    init(library: MusicLibrary, drive: GoogleDriveConnection, artwork: TrackArtworkStore) {
         self.library = library
         self.drive = drive
+        self.artwork = artwork
         drivePreloader = DrivePreloader(connection: drive)
         timeObserver = audio.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
@@ -56,6 +59,7 @@ final class PlaybackController: ObservableObject {
     }
 
     deinit {
+        artworkTask?.cancel()
         if let timeObserver { audio.removeTimeObserver(timeObserver) }
         for token in notificationTokens + itemNotifications {
             NotificationCenter.default.removeObserver(token)
@@ -276,6 +280,8 @@ final class PlaybackController: ObservableObject {
         pendingSeek = nil
         tagTask?.cancel()
         tagTask = nil
+        artworkTask?.cancel()
+        artworkTask = nil
         itemObservers.removeAll()
         for token in itemNotifications { NotificationCenter.default.removeObserver(token) }
         itemNotifications.removeAll()
@@ -383,6 +389,12 @@ final class PlaybackController: ObservableObject {
         observeProgress()
         let buffering = isPlaying && (pendingSeek != nil || audio.timeControlStatus != .playing)
         if isBuffering != buffering { isBuffering = buffering }
+        if isPlaying, !buffering, artworkTask == nil, let track = currentTrack, let asset = audio.currentItem?.asset {
+            let key = TrackArtworkKey(track: track)
+            artworkTask = Task { [artwork] in
+                await artwork.captureIfNeeded(for: key, from: asset)
+            }
+        }
         updatePlaylistPreloading()
         updateNowPlaying()
     }
