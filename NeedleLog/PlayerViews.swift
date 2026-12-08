@@ -69,7 +69,7 @@ struct SongListLabel: View {
     static let rowInsets = EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16)
     static let minimumHeight: CGFloat = 51
     static let artworkSpacing: CGFloat = 14
-    static let titlePointSize: CGFloat = 18
+    static let titlePointSize: CGFloat = 15
     static let detailPointSize: CGFloat = 14
 
     let key: TrackArtworkKey?
