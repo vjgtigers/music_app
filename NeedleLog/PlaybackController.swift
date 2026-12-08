@@ -11,7 +11,7 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var position: TimeInterval = 0
     @Published private(set) var duration: TimeInterval = 0
-    @Published private(set) var isBuffering = false
+    @Published private(set) var showsBuffering = false
     @Published var playbackIssue: String?
 
     private let library: MusicLibrary
@@ -35,6 +35,7 @@ final class PlaybackController: ObservableObject {
     private var rateObserver: NSKeyValueObservation?
     private var itemObservers: [NSKeyValueObservation] = []
     private var itemNotifications: [NSObjectProtocol] = []
+    private var bufferingIndicatorTask: Task<Void, Never>?
     private var tagTask: Task<Void, Never>?
     private var artworkTask: Task<Void, Never>?
     private var notificationTokens: [NSObjectProtocol] = []
@@ -60,6 +61,7 @@ final class PlaybackController: ObservableObject {
     }
 
     deinit {
+        bufferingIndicatorTask?.cancel()
         artworkTask?.cancel()
         if let timeObserver { audio.removeTimeObserver(timeObserver) }
         for token in notificationTokens + itemNotifications {
@@ -147,7 +149,6 @@ final class PlaybackController: ObservableObject {
         currentTrack = nil
         position = 0
         duration = 0
-        isBuffering = false
         playbackIssue = nil
         releaseAudioSession()
         updateNowPlaying()
@@ -289,6 +290,7 @@ final class PlaybackController: ObservableObject {
         isPlaying = false
         listeningSession = nil
         pendingSeek = nil
+        updateBufferingIndicator(waiting: false)
         tagTask?.cancel()
         tagTask = nil
         artworkTask?.cancel()
@@ -399,11 +401,32 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    private var isWaitingForAudio: Bool {
+        pendingSeek != nil || (isPlaying && audio.timeControlStatus != .playing)
+    }
+
+    private func updateBufferingIndicator(waiting: Bool) {
+        guard waiting else {
+            bufferingIndicatorTask?.cancel()
+            bufferingIndicatorTask = nil
+            if showsBuffering { showsBuffering = false }
+            return
+        }
+
+        guard !showsBuffering, bufferingIndicatorTask == nil else { return }
+        bufferingIndicatorTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, !Task.isCancelled else { return }
+            bufferingIndicatorTask = nil
+            if isWaitingForAudio { showsBuffering = true }
+        }
+    }
+
     private func updatePlayerState() {
         observeProgress()
-        let buffering = isPlaying && (pendingSeek != nil || audio.timeControlStatus != .playing)
-        if isBuffering != buffering { isBuffering = buffering }
-        if isPlaying, !buffering, artworkTask == nil, let track = currentTrack, let asset = audio.currentItem?.asset {
+        let waiting = isWaitingForAudio
+        updateBufferingIndicator(waiting: waiting)
+        if isPlaying, !waiting, artworkTask == nil, let track = currentTrack, let asset = audio.currentItem?.asset {
             let key = TrackArtworkKey(track: track)
             artworkTask = Task { [artwork] in
                 await artwork.captureIfNeeded(for: key, from: asset)
@@ -430,7 +453,7 @@ final class PlaybackController: ObservableObject {
                 nearbySources.append(source)
             }
         }
-        drivePreloader.update(sources: nearbySources, keeping: currentSource, canFetch: isPlaying && !isBuffering)
+        drivePreloader.update(sources: nearbySources, keeping: currentSource, canFetch: isPlaying && !isWaitingForAudio)
     }
 
     private func releaseAudioSession() {

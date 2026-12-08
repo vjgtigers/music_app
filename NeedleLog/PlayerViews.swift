@@ -133,7 +133,7 @@ struct PlayerBar: View {
                         TrackArtwork(track: track).frame(width: 38, height: 38)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(track.title).font(.subheadline.weight(.semibold))
-                            Text(player.isBuffering ? "Buffering…" : (track.artist ?? "Unknown artist"))
+                            Text(player.showsBuffering ? "Buffering…" : (track.artist ?? "Unknown artist"))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         .lineLimit(1)
@@ -245,7 +245,7 @@ struct NowPlayingView: View {
                         .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    if player.isBuffering {
+                    if player.showsBuffering {
                         Text("Buffering…").font(.caption).foregroundStyle(.secondary)
                     } else if let artist = track.artist {
                         Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
