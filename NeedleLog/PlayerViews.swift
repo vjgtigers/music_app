@@ -140,7 +140,7 @@ struct PlayerBar: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .accessibilityHint("Opens Now Playing")
+                .accessibilityHint("Opens the play queue")
 
                 Button(action: { player.togglePlayback() }) {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
@@ -169,39 +169,111 @@ struct NowPlayingView: View {
     @ObservedObject var player: PlaybackController
     @Environment(\.dismiss) private var dismiss
     @State private var draggedPosition: TimeInterval?
+    @State private var visibleQueueIndex: Int?
 
     var body: some View {
         NavigationStack {
+            let tracks = player.queue
             ScrollView {
-                if let track = player.currentTrack {
-                    VStack(alignment: .leading, spacing: 24) {
-                        TrackArtwork(track: track)
-                            .aspectRatio(1, contentMode: .fit)
-
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(track.title).font(.title.bold())
-                            Text(track.artist ?? "Unknown artist").foregroundStyle(.secondary)
-                            if let album = track.album {
-                                Text(album).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-
-                        progressControls
-                        if player.isBuffering { ProgressView("Buffering…") }
-                        transportControls
+                LazyVStack(spacing: 0) {
+                    ForEach(tracks.indices, id: \.self) { index in
+                        queueRow(tracks[index], at: index)
+                            .id(index)
                     }
-                    .frame(maxWidth: 440)
-                    .padding(24)
-                    .frame(maxWidth: .infinity)
+                }
+                .scrollTargetLayout()
+            }
+            .scrollPosition(id: $visibleQueueIndex, anchor: .center)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let track = player.currentTrack {
+                    playbackPanel(for: track)
                 }
             }
-            .navigationTitle("Now Playing")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                Button("Done") { dismiss() }
+            .overlay {
+                if tracks.isEmpty {
+                    ContentUnavailableView {
+                        Label("Queue is empty", systemImage: "music.note.list")
+                    } actions: {
+                        Button("Collapse queue") { dismiss() }
+                    }
+                }
             }
+            .navigationTitle("Queue")
+            .navigationBarTitleDisplayMode(.inline)
         }
         .onChange(of: player.currentTrack?.id) { _, _ in draggedPosition = nil }
+        .onChange(of: player.currentQueueIndex, initial: true) { _, index in
+            visibleQueueIndex = index
+            draggedPosition = nil
+        }
+    }
+
+    private func queueRow(_ track: Track, at index: Int) -> some View {
+        let isCurrent = index == player.currentQueueIndex
+
+        return Button {
+            player.playQueuedTrack(at: index)
+        } label: {
+            HStack(spacing: 12) {
+                SongListLabel(track: track)
+                if isCurrent {
+                    Image(systemName: "waveform")
+                        .foregroundStyle(.teal)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(SongListLabel.rowInsets)
+            .background(isCurrent ? Color.teal.opacity(0.12) : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) {
+            Divider().padding(.leading, 16 + SongListLabel.artworkSpacing + 44)
+        }
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .accessibilityValue(isCurrent ? "Current track" : "")
+    }
+
+    private func playbackPanel(for track: Track) -> some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                TrackThumbnail(track: track)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(track.title)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if player.isBuffering {
+                        Text("Buffering…").font(.caption).foregroundStyle(.secondary)
+                    } else if let artist = track.artist {
+                        Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            progressControls
+            ZStack(alignment: .trailing) {
+                transportControls.padding(.horizontal, 44)
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.teal)
+                        .frame(width: 44, height: 44)
+                        .background(Color.teal.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Collapse queue")
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .frame(maxWidth: 500)
+        .frame(maxWidth: .infinity)
+        .background(.regularMaterial)
+        .overlay(alignment: .top) { Divider() }
     }
 
     private var progressControls: some View {
@@ -236,7 +308,7 @@ struct NowPlayingView: View {
     }
 
     private var transportControls: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 12) {
             Button(action: { player.playPrevious() }) {
                 Image(systemName: "backward.end.fill").frame(width: 48, height: 48)
             }

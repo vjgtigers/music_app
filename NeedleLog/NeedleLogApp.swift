@@ -81,8 +81,13 @@ private struct MusicTabs: View {
                 tabBar
             }
         }
-        .sheet(isPresented: $showsNowPlaying) {
+        .fullScreenCover(isPresented: $showsNowPlaying) {
             NowPlayingView(player: player)
+                .alert("Playback issue", isPresented: playbackIssueIsPresented(inQueue: true)) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(playbackIssue ?? "")
+                }
         }
         .onChange(of: showsRidesTab) { _, visible in
             if !visible && selectedTab == .rides { selectedTab = .playlists }
@@ -101,19 +106,23 @@ private struct MusicTabs: View {
         .onReceive(player.$playbackIssue.compactMap { $0 }) { issue in
             playbackIssue = issue
         }
-        .alert("Playback issue", isPresented: Binding(
-            get: { playbackIssue != nil },
-            set: { presented in
-                if !presented {
-                    playbackIssue = nil
-                    player.playbackIssue = nil
-                }
-            }
-        )) {
+        .alert("Playback issue", isPresented: playbackIssueIsPresented(inQueue: false)) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(playbackIssue ?? "")
         }
+    }
+
+    private func playbackIssueIsPresented(inQueue: Bool) -> Binding<Bool> {
+        Binding(
+            get: { showsNowPlaying == inQueue && playbackIssue != nil },
+            set: { presented in
+                if !presented && showsNowPlaying == inQueue {
+                    playbackIssue = nil
+                    player.playbackIssue = nil
+                }
+            }
+        )
     }
 
     @ViewBuilder

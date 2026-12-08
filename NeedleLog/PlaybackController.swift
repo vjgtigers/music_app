@@ -22,7 +22,7 @@ final class PlaybackController: ObservableObject {
     private let audio = AVPlayer()
     private let drivePreloader: DrivePreloader
     private var driveLoader: DriveResourceLoader?
-    private var queue: [Track] = []
+    private(set) var queue: [Track] = []
     private var queueIndex = 0
     private var isPlaylistQueue = false
     private var playlistPreloadCount = 0
@@ -41,6 +41,7 @@ final class PlaybackController: ObservableObject {
     private var commandTargets: [(MPRemoteCommand, Any)] = []
 
     var hasNext: Bool { queue.indices.contains(queueIndex + 1) }
+    var currentQueueIndex: Int? { queue.indices.contains(queueIndex) ? queueIndex : nil }
     var recordingPlayID: UUID? { listeningSession?.id }
 
     init(library: MusicLibrary, drive: GoogleDriveConnection, artwork: TrackArtworkStore) {
@@ -87,6 +88,11 @@ final class PlaybackController: ObservableObject {
     func playNext(origin: ListeningOrigin = .app) {
         guard hasNext else { return }
         start(at: queueIndex + 1, in: queue, fromPlaylist: isPlaylistQueue, cause: .next, origin: origin)
+    }
+
+    func playQueuedTrack(at index: Int) {
+        guard queue.indices.contains(index), index != queueIndex else { return }
+        start(at: index, in: queue, fromPlaylist: isPlaylistQueue, cause: .selection, origin: .app)
     }
 
     func playPrevious(origin: ListeningOrigin = .app) {
@@ -177,7 +183,7 @@ final class PlaybackController: ObservableObject {
         queue = tracks
         queueIndex = index
         isPlaylistQueue = fromPlaylist
-        currentTrack = track
+        updateCurrentTrack(track)
         position = 0
         duration = track.duration
         restartAtBeginning = false
@@ -189,6 +195,11 @@ final class PlaybackController: ObservableObject {
         observe(item)
         beginSession(at: 0, cause: cause, origin: origin, moment: requested)
         resume(origin: origin)
+    }
+
+    private func updateCurrentTrack(_ track: Track) {
+        queue[queueIndex] = track
+        currentTrack = track
     }
 
     private func beginSession(at position: TimeInterval, cause: ListeningCause, origin: ListeningOrigin, moment: PlaybackMoment) {
@@ -319,7 +330,10 @@ final class PlaybackController: ObservableObject {
         let seconds = item.duration.seconds
         if seconds.isFinite, seconds > 0, seconds != duration {
             duration = seconds
-            currentTrack?.duration = seconds
+            if var track = currentTrack {
+                track.duration = seconds
+                updateCurrentTrack(track)
+            }
             listeningSession?.updateDuration(seconds)
         }
         if item.status == .readyToPlay, driveLoader != nil, tagTask == nil { loadDriveTags(item) }
@@ -336,7 +350,7 @@ final class PlaybackController: ObservableObject {
             track.title = title ?? track.title
             track.artist = artist ?? track.artist
             track.album = album ?? track.album
-            currentTrack = track
+            updateCurrentTrack(track)
             updateNowPlaying()
         }
     }
