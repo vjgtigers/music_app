@@ -82,20 +82,18 @@ private struct PlaylistDetailView: View {
                     Section("Songs") {
                         ForEach(tracks) { track in
                             let canPlay = track.canPlay(inDriveAccount: drive.account?.id)
-                            Button {
-                                player.play(track, in: queue, fromPlaylist: true)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    TrackThumbnail(track: track)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(track.title).foregroundStyle(.primary)
-                                        Text(canPlay ? track.playlistSubtitle : "Sign in to this song’s Google account to play")
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                    }
+                            HStack(spacing: 4) {
+                                Button {
+                                    player.play(track, in: queue, fromPlaylist: true)
+                                } label: {
+                                    SongListLabel(track: track, detail: canPlay ? nil : "Sign in to this song’s Google account")
                                 }
+                                .buttonStyle(.plain)
+
+                                SongOptionsMenu(library: library, track: track)
                             }
                             .disabled(!canPlay)
+                            .listRowInsets(SongListLabel.rowInsets)
                         }
                     }
                 }
@@ -286,15 +284,8 @@ private struct AddLibrarySongsView: View {
                         selection.remove(track.id)
                     }
                 } label: {
-                    HStack(spacing: 12) {
-                        TrackThumbnail(track: track)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(track.title).foregroundStyle(.primary)
-                            Text(track.playlistSubtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
+                    HStack(spacing: 8) {
+                        SongListLabel(track: track)
                         if selection.contains(track.id) {
                             Image(systemName: "checkmark")
                                 .foregroundStyle(.teal)
@@ -302,6 +293,7 @@ private struct AddLibrarySongsView: View {
                         }
                     }
                 }
+                .listRowInsets(SongListLabel.rowInsets)
                 .accessibilityAddTraits(selection.contains(track.id) ? .isSelected : [])
             }
         }
@@ -339,6 +331,26 @@ struct AddToPlaylistMenu: View {
     }
 }
 
+struct SongOptionsMenu: View {
+    let library: MusicLibrary
+    let track: Track
+
+    var body: some View {
+        Menu {
+            AddToPlaylistMenu(library: library, track: track)
+        } label: {
+            Label("Song options", systemImage: "ellipsis")
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Options for \(track.title)")
+    }
+}
+
 @ViewBuilder
 private func playlistStorageIssue(_ message: String?) -> some View {
     if let message {
@@ -347,10 +359,6 @@ private func playlistStorageIssue(_ message: String?) -> some View {
 }
 
 private extension Track {
-    var playlistSubtitle: String {
-        artist ?? (driveSource == nil ? "Unknown artist" : "Google Drive")
-    }
-
     func canPlay(inDriveAccount accountID: String?) -> Bool {
         guard let driveSource else { return true }
         return driveSource.accountID == accountID

@@ -34,6 +34,7 @@ struct HistoryView: View {
                             } label: {
                                 historyRow(play, track: tracks[play.trackID])
                             }
+                            .listRowInsets(SongListLabel.rowInsets)
                         }
                     }
                 }
@@ -79,25 +80,25 @@ struct HistoryView: View {
     }
 
     private func historyRow(_ play: ListeningPlay, track: Track?) -> some View {
-        HStack(spacing: 12) {
+        let artist = track?.artist ?? "Unknown artist"
+        let source = track?.driveSource == nil ? artist : artist + " · Google Drive"
+        let date = play.recordDate?.formatted(date: .abbreviated, time: .shortened)
+        let summary = [listeningSummary(for: play), date].compactMap { $0 }.joined(separator: " · ")
+
+        return HStack(spacing: 12) {
             TrackThumbnail(track: track)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(track?.title ?? "Unknown track").font(.headline)
-                Text(track?.artist ?? "Unknown artist").foregroundStyle(.secondary)
-                if let date = play.recordDate {
-                    Text(date.formatted(date: .abbreviated, time: .shortened))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Text(listeningSummary(for: play))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track?.title ?? "Unknown track")
+                    .font(.body)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(source).font(.caption).foregroundStyle(.secondary)
+                Text(summary)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                if track?.driveSource != nil {
-                    Label("Google Drive", systemImage: "externaldrive")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
             }
         }
-        .padding(.vertical, 4)
+        .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
     }
 

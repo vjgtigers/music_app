@@ -126,9 +126,11 @@ private struct DriveFolderView: View {
             }
             if !songs.isEmpty {
                 Section("Music") {
+                    let savedDetails = savedSongDetails
                     ForEach(songs) { song in
-                        songRow(song, in: songs, alreadyAdded: addedFileIDs.contains(song.id),
+                        songRow(song, in: songs, detail: savedDetails[song.id], alreadyAdded: addedFileIDs.contains(song.id),
                                 isSelected: selectedFileIDs.contains(song.id))
+                            .listRowInsets(SongListLabel.rowInsets)
                     }
                 }
             }
@@ -184,8 +186,18 @@ private struct DriveFolderView: View {
         })
     }
 
+    private var savedSongDetails: [String: String] {
+        var details: [String: String] = [:]
+        for track in library.snapshot.tracks {
+            guard let source = track.driveSource, source.accountID == account.id else { continue }
+            details[source.fileID] = track.songListDetail
+        }
+        return details
+    }
+
     @ViewBuilder
-    private func songRow(_ song: DriveFile, in songs: [DriveFile], alreadyAdded: Bool, isSelected: Bool) -> some View {
+    private func songRow(_ song: DriveFile, in songs: [DriveFile], detail: String?,
+                         alreadyAdded: Bool, isSelected: Bool) -> some View {
         let artworkKey = TrackArtworkKey(driveAccountID: account.id, fileID: song.id)
         if playlist != nil {
             Button {
@@ -199,9 +211,7 @@ private struct DriveFolderView: View {
                     Image(systemName: isSelected || alreadyAdded ? "checkmark.square.fill" : "square")
                         .foregroundStyle(isSelected && !alreadyAdded ? Color.teal : Color.secondary)
                         .accessibilityHidden(true)
-                    TrackThumbnail(key: artworkKey)
-                    Text(song.name)
-                    Spacer(minLength: 0)
+                    SongListLabel(key: artworkKey, title: song.name, detail: detail)
                     if alreadyAdded {
                         Text("Added").font(.caption).foregroundStyle(.secondary)
                     }
@@ -213,19 +223,22 @@ private struct DriveFolderView: View {
             .accessibilityValue(alreadyAdded ? "Already in playlist" : (isSelected ? "Selected" : "Not selected"))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
         } else {
-            Button { play(song, in: songs) } label: {
-                HStack(spacing: 12) {
-                    TrackThumbnail(key: artworkKey)
-                    Text(song.name)
+            let track = track(for: song)
+            HStack(spacing: 4) {
+                Button { play(song, in: songs) } label: {
+                    SongListLabel(key: artworkKey, title: song.name, detail: detail)
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint(song.canStream ? "Streams this song from Drive" : "Drive does not allow playback of this file")
+                .contextMenu {
+                    if song.canStream {
+                        AddToPlaylistMenu(library: library, track: track)
+                    }
+                }
+
+                SongOptionsMenu(library: library, track: track)
             }
             .disabled(!song.canStream)
-            .accessibilityHint(song.canStream ? "Streams this song from Drive" : "Drive does not allow playback of this file")
-            .contextMenu {
-                if song.canStream {
-                    AddToPlaylistMenu(library: library, track: track(for: song))
-                }
-            }
         }
     }
 

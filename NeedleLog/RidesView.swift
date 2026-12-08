@@ -114,15 +114,10 @@ private struct RideDetailView: View {
                     NavigationLink {
                         RideSongView(ride: ride, song: song, title: title, rides: rides, plays: history.plays, isDemo: isDemo)
                     } label: {
-                        LabeledContent {
-                            Text(playbackTime(song.seconds))
-                        } label: {
-                            HStack(spacing: 12) {
-                                TrackThumbnail(track: track)
-                                Text(title)
-                            }
-                        }
+                        SongListLabel(key: track.map { TrackArtworkKey(track: $0) },
+                                      title: title, detail: playbackTime(song.seconds))
                     }
+                    .listRowInsets(SongListLabel.rowInsets)
                 }
             }
         }
@@ -347,16 +342,12 @@ private struct RideReplayView: View {
                                 withAnimation { scroll.scrollTo("timeline", anchor: .top) }
                             } label: {
                                 let track = timeline.tracks[action.trackID]
-                                HStack(spacing: 12) {
-                                    TrackThumbnail(track: track)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        let distance = action.seekDistance.map { " · " + rideSeconds($0) } ?? ""
-                                        Text(action.title + distance).foregroundStyle(.primary)
-                                        Text(playbackTime(action.offset) + " · " + (track?.title ?? "Unknown track"))
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
+                                let distance = action.seekDistance.map { " · " + rideSeconds($0) } ?? ""
+                                SongListLabel(key: track.map { TrackArtworkKey(track: $0) },
+                                              title: action.title + distance,
+                                              detail: playbackTime(action.offset) + " · " + (track?.title ?? "Unknown track"))
                             }
+                            .listRowInsets(SongListLabel.rowInsets)
                         }
                     }
                 }

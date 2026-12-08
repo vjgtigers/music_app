@@ -26,25 +26,19 @@ struct LibraryView: View {
                         .foregroundStyle(.orange)
                 }
                 ForEach(tracks) { track in
-                    Button {
-                        player.play(track, in: tracks)
-                    } label: {
-                        HStack(spacing: 12) {
-                            TrackThumbnail(track: track)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(track.title)
-                                    .foregroundStyle(.primary)
-                                Text(track.artist ?? "Unknown artist")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
+                    HStack(spacing: 4) {
+                        Button {
+                            player.play(track, in: tracks)
+                        } label: {
+                            SongListLabel(track: track)
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Plays this song")
+                        .contextMenu { AddToPlaylistMenu(library: library, track: track) }
+
+                        SongOptionsMenu(library: library, track: track)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Plays this song")
-                    .contextMenu { AddToPlaylistMenu(library: library, track: track) }
+                    .listRowInsets(SongListLabel.rowInsets)
                 }
             }
             .listStyle(.plain)

@@ -61,7 +61,56 @@ struct TrackThumbnail: View {
     }
 
     var body: some View {
-        TrackArtwork(key: key).frame(width: 44, height: 44)
+        TrackArtwork(key: key).frame(width: 38, height: 38)
+    }
+}
+
+struct SongListLabel: View {
+    static let rowInsets = EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16)
+
+    let key: TrackArtworkKey?
+    let title: String
+    let detail: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(key: TrackArtworkKey?, title: String, detail: String? = nil) {
+        self.key = key
+        self.title = title
+        self.detail = detail
+    }
+
+    init(track: Track, detail: String? = nil) {
+        self.init(key: TrackArtworkKey(track: track), title: track.title, detail: detail ?? track.songListDetail)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            TrackThumbnail(key: key)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .truncationMode(.middle)
+                if let detail {
+                    Text(detail)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+extension Track {
+    var songListDetail: String? {
+        if duration.isFinite, duration > 0, duration < Double(Int.max) {
+            return playbackTime(duration)
+        }
+        return artist ?? (driveSource == nil ? nil : "Google Drive")
     }
 }
 
