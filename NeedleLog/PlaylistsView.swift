@@ -341,9 +341,9 @@ struct SongOptionsMenu: View {
         } label: {
             Label("Song options", systemImage: "ellipsis")
                 .labelStyle(.iconOnly)
-                .font(.body.weight(.semibold))
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: 44, height: 44)
+                .frame(width: SongListLabel.minimumHeight, height: SongListLabel.minimumHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)

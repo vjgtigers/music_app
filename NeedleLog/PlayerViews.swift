@@ -61,17 +61,21 @@ struct TrackThumbnail: View {
     }
 
     var body: some View {
-        TrackArtwork(key: key).frame(width: 38, height: 38)
+        TrackArtwork(key: key).frame(width: 44, height: 44)
     }
 }
 
 struct SongListLabel: View {
     static let rowInsets = EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16)
+    static let minimumHeight: CGFloat = 51
+    static let artworkSpacing: CGFloat = 14
+    static let detailPointSize: CGFloat = 14
 
     let key: TrackArtworkKey?
     let title: String
     let detail: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption) private var detailSize = SongListLabel.detailPointSize
 
     init(key: TrackArtworkKey?, title: String, detail: String? = nil) {
         self.key = key
@@ -84,23 +88,23 @@ struct SongListLabel: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Self.artworkSpacing) {
             TrackThumbnail(key: key)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.body)
+                    .font(.title3)
                     .foregroundStyle(.primary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .truncationMode(.middle)
                 if let detail {
                     Text(detail)
-                        .font(.caption.monospacedDigit())
+                        .font(.system(size: detailSize).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 }
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: Self.minimumHeight, alignment: .leading)
         .contentShape(Rectangle())
     }
 }

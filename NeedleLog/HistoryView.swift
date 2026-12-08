@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct HistoryView: View {
     @ObservedObject var library: MusicLibrary
     let player: PlaybackController
+    @ScaledMetric(relativeTo: .caption) private var songDetailSize = SongListLabel.detailPointSize
 
     @State private var exportDocument: HistoryDocument?
     @State private var exportName = "Needle Log History"
@@ -85,20 +86,20 @@ struct HistoryView: View {
         let date = play.recordDate?.formatted(date: .abbreviated, time: .shortened)
         let summary = [listeningSummary(for: play), date].compactMap { $0 }.joined(separator: " · ")
 
-        return HStack(spacing: 12) {
+        return HStack(spacing: SongListLabel.artworkSpacing) {
             TrackThumbnail(track: track)
             VStack(alignment: .leading, spacing: 2) {
                 Text(track?.title ?? "Unknown track")
-                    .font(.body)
+                    .font(.title3)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(source).font(.caption).foregroundStyle(.secondary)
+                Text(source).font(.system(size: songDetailSize)).foregroundStyle(.secondary)
                 Text(summary)
-                    .font(.caption.monospacedDigit())
+                    .font(.system(size: songDetailSize).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: SongListLabel.minimumHeight)
         .accessibilityElement(children: .combine)
     }
 
