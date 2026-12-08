@@ -1,17 +1,36 @@
 import GoogleSignInSwift
 import SwiftUI
 
-struct DriveView: View {
+struct ConnectionsView: View {
+    private enum Provider: Hashable {
+        case googleDrive
+    }
+
     @ObservedObject var connection: GoogleDriveConnection
     let library: MusicLibrary
     let player: PlaybackController
-    @State private var path: [DriveFile] = []
+    @State private var path = NavigationPath()
 
     var body: some View {
         NavigationStack(path: $path) {
-            DriveBrowser(connection: connection, library: library, player: player)
+            List {
+                NavigationLink(value: Provider.googleDrive) {
+                    Label("Google Drive", systemImage: "externaldrive")
+                }
+            }
+            .navigationTitle("Connections")
+            .navigationDestination(for: Provider.self) { provider in
+                switch provider {
+                case .googleDrive:
+                    DriveBrowser(connection: connection, library: library, player: player)
+                }
+            }
         }
-        .onChange(of: connection.account?.id) { _, _ in path.removeAll() }
+        .onChange(of: connection.account?.id) { _, _ in
+            if path.count > 1 {
+                path.removeLast(path.count - 1)
+            }
+        }
     }
 }
 
@@ -34,7 +53,7 @@ struct DriveBrowser: View {
                     .id(account.id)
             } else {
                 connectionScreen
-                    .navigationTitle(playlist == nil ? "Drive" : "Google Drive")
+                    .navigationTitle("Google Drive")
             }
         }
         .navigationDestination(for: DriveFile.self) { entry in

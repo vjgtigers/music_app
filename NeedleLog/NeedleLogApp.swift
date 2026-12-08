@@ -35,7 +35,7 @@ struct NeedleLogApp: App {
 private enum MusicTab: String, CaseIterable {
     case playlists = "Playlists"
     case library = "Library"
-    case drive = "Drive"
+    case connections = "Connections"
     case history = "History"
     case rides = "Rides"
     case settings = "Settings"
@@ -44,7 +44,7 @@ private enum MusicTab: String, CaseIterable {
         switch self {
         case .playlists: "music.note.list"
         case .library: "music.note"
-        case .drive: "externaldrive"
+        case .connections: "link"
         case .history: "clock"
         case .rides: "location.circle"
         case .settings: "gearshape"
@@ -130,7 +130,7 @@ private struct MusicTabs: View {
         switch tab {
         case .playlists: PlaylistsView(library: library, drive: drive, player: player)
         case .library: LibraryView(library: library, player: player)
-        case .drive: DriveView(connection: drive, library: library, player: player)
+        case .connections: ConnectionsView(connection: drive, library: library, player: player)
         case .history: HistoryView(library: library, player: player)
         case .rides: RidesView(recorder: rides, library: library, player: player)
         case .settings: SettingsView(showsRidesTab: $showsRidesTab, playlistPreloadCount: $playlistPreloadCount)

@@ -35,7 +35,7 @@ enum DriveError: LocalizedError {
         case .unavailable: "Google Drive is currently unavailable. Try again in a moment."
         case .fileMissing: "This file or folder is no longer available in Drive."
         case .invalidResponse: "Google Drive returned audio data that Needle Log couldn’t read."
-        case .presentationUnavailable: "Open the Drive tab and try signing in again."
+        case .presentationUnavailable: "Open Google Drive from Connections and try signing in again."
         }
     }
 }
