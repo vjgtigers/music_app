@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct HistoryView: View {
     @ObservedObject var library: MusicLibrary
     let player: PlaybackController
+    @ScaledMetric(relativeTo: .body) private var songTitleSize = SongListLabel.titlePointSize
     @ScaledMetric(relativeTo: .caption) private var songDetailSize = SongListLabel.detailPointSize
 
     @State private var exportDocument: HistoryDocument?
@@ -90,7 +91,7 @@ struct HistoryView: View {
             TrackThumbnail(track: track)
             VStack(alignment: .leading, spacing: 2) {
                 Text(track?.title ?? "Unknown track")
-                    .font(.title3)
+                    .font(.system(size: songTitleSize))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(source).font(.system(size: songDetailSize)).foregroundStyle(.secondary)
