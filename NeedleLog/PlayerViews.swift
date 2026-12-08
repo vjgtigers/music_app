@@ -169,6 +169,7 @@ struct PlayerBar: View {
 struct NowPlayingView: View {
     @ObservedObject var player: PlaybackController
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var draggedPosition: TimeInterval?
     @State private var visibleQueueIndex: Int?
 
@@ -236,7 +237,7 @@ struct NowPlayingView: View {
     }
 
     private func playbackPanel(for track: Track) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: verticalSizeClass == .compact ? 4 : 10) {
             HStack(spacing: 12) {
                 TrackThumbnail(track: track)
                 VStack(alignment: .leading, spacing: 3) {
@@ -255,7 +256,7 @@ struct NowPlayingView: View {
 
             progressControls
             transportControls
-            HStack(spacing: 12) {
+            VStack(alignment: .trailing, spacing: 0) {
                 MediaVolumeSlider()
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
@@ -264,17 +265,19 @@ struct NowPlayingView: View {
                     dismiss()
                 } label: {
                     Image(systemName: "chevron.down")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.teal)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 30, height: 30)
                         .background(Color.teal.opacity(0.12), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Collapse queue")
             }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.vertical, verticalSizeClass == .compact ? 4 : 12)
         .frame(maxWidth: 500)
         .frame(maxWidth: .infinity)
         .background(.regularMaterial)
