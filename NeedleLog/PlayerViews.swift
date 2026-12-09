@@ -355,7 +355,7 @@ struct NowPlayingView: View {
         } label: {
             Image(systemName: isFavorite ? "heart.fill" : "heart")
                 .font(.title2)
-                .foregroundStyle(isFavorite ? Color.pink : Color.secondary)
+                .foregroundStyle(isFavorite ? Color.primary : Color.secondary)
                 .frame(width: 48, height: 48)
         }
         .buttonStyle(.plain)
