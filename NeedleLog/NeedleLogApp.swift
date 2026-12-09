@@ -328,7 +328,7 @@ private struct SettingsView: View {
             Section {
                 Toggle("Skip Silence at Song Edges", isOn: $skipsSilence)
             } footer: {
-                Text("Jumps past silence at the start of a song and moves on when the end goes quiet. It scans offline songs the first time they play, so Google Drive songs aren’t affected.")
+                Text("Jumps past silence at the start of a song and moves on when the end goes quiet. It scans each song once, the first time it plays. For Google Drive songs that uses a little data, one time only.")
             }
 
             Section {

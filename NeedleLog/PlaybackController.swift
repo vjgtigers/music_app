@@ -51,6 +51,7 @@ final class PlaybackController: ObservableObject {
     private var skipSilenceEnabled = false
     private var silenceTrims: [String: SongSilence] = [:]
     private var silenceTasks: [String: Task<Void, Never>] = [:]
+    private var silenceFailures: Set<String> = []
     private var didApplyLeadingTrim = false
 
     private static let silenceTrimsKey = "songSilenceTrims"
@@ -662,15 +663,37 @@ final class PlaybackController: ObservableObject {
 
     private func requestSilenceAnalysis(for track: Track) {
         let key = track.id.uuidString
-        guard track.driveSource == nil, silenceTrims[key] == nil, silenceTasks[key] == nil,
-              let url = library.url(for: track), FileManager.default.fileExists(atPath: url.path) else { return }
+        guard silenceTrims[key] == nil, silenceTasks[key] == nil, !silenceFailures.contains(key) else { return }
+
+        let asset: AVURLAsset
+        let loader: DriveResourceLoader?
+        if let source = track.driveSource {
+            guard source.accountID == drive.account?.id else { return }
+            // A Drive song is scanned once, with its own loader that reads only the first and last seconds.
+            let remote = DriveResourceLoader(source: source, fileName: track.fileName, connection: drive)
+            asset = remote.makeAsset(fileName: track.fileName)
+            loader = remote
+        } else if let url = library.url(for: track), FileManager.default.fileExists(atPath: url.path) {
+            asset = AVURLAsset(url: url)
+            loader = nil
+        } else {
+            return
+        }
+
         silenceTasks[key] = Task { [weak self] in
-            // A song that can't be read is stored as untrimmed so it isn't scanned again.
-            let result = await SilenceAnalyzer.analyze(url) ?? SongSilence(leading: 0, trailing: 0)
+            let result = await SilenceAnalyzer.analyze(asset)
+            loader?.invalidate()
+            // A network failure is retried the next time the app runs; any other result is saved.
+            let networkFailed = result == nil && loader?.failure != nil
             guard let self else { return }
             silenceTasks[key] = nil
-            silenceTrims[key] = result
-            saveSilenceTrims()
+            if networkFailed {
+                silenceFailures.insert(key)
+            } else {
+                // A song that can't be read is stored as untrimmed so it isn't scanned again.
+                silenceTrims[key] = result ?? SongSilence(leading: 0, trailing: 0)
+                saveSilenceTrims()
+            }
             if currentTrack?.id == track.id { applyLeadingTrimIfNeeded() }
         }
     }
@@ -793,12 +816,17 @@ private enum SilenceAnalyzer {
     private static let startMargin: TimeInterval = 0.15
     private static let endMargin: TimeInterval = 0.25
 
-    static func analyze(_ url: URL) async -> SongSilence? {
-        await Task.detached(priority: .utility) { await measure(url) }.value
+    /// Lets the asset cross to the background task; it is only used there until the task finishes.
+    private struct AssetBox: @unchecked Sendable {
+        let asset: AVURLAsset
     }
 
-    private static func measure(_ url: URL) async -> SongSilence? {
-        let asset = AVURLAsset(url: url)
+    static func analyze(_ asset: AVURLAsset) async -> SongSilence? {
+        let box = AssetBox(asset: asset)
+        return await Task.detached(priority: .utility) { await measure(box.asset) }.value
+    }
+
+    private static func measure(_ asset: AVURLAsset) async -> SongSilence? {
         guard let duration = try? await asset.load(.duration).seconds, duration.isFinite, duration >= minimumSongLength,
               let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
 
