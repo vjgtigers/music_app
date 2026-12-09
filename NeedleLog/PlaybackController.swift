@@ -19,7 +19,10 @@ final class PlaybackController: ObservableObject {
     private let artwork: TrackArtworkStore
     private let audioSession = AVAudioSession.sharedInstance()
     private let commandCenter = MPRemoteCommandCenter.shared()
-    private let audio = AVPlayer()
+    // `standardPlayer` is the original single-song player. `gaplessPlayer` is only used while Gapless Playback is on.
+    private let standardPlayer: AVPlayer
+    private let gaplessPlayer = AVQueuePlayer()
+    private var audio: AVPlayer
     private let drivePreloader: DrivePreloader
     private var driveLoader: DriveResourceLoader?
     private(set) var queue: [Track] = []
@@ -40,22 +43,42 @@ final class PlaybackController: ObservableObject {
     private var artworkTask: Task<Void, Never>?
     private var notificationTokens: [NSObjectProtocol] = []
     private var commandTargets: [(MPRemoteCommand, Any)] = []
+    private var timeObserverPlayer: AVPlayer?
+    private var gaplessEnabled = false
+    private var gaplessNext: GaplessNext?
+    private var gaplessAttemptedIndex: Int?
+    private var playingItem: AVPlayerItem?
+
+    /// The next song, already queued behind the current one so playback continues without a pause.
+    private struct GaplessNext {
+        let index: Int
+        let item: AVPlayerItem
+        let loader: DriveResourceLoader?
+    }
+
+    /// Start preparing the next song this many seconds before the current one ends.
+    private static let gaplessLeadTime: TimeInterval = 15
 
     var hasNext: Bool { queue.indices.contains(queueIndex + 1) }
     var currentQueueIndex: Int? { queue.indices.contains(queueIndex) ? queueIndex : nil }
     var recordingPlayID: UUID? { listeningSession?.id }
+
+    private var usesGaplessPlayer: Bool { gaplessEnabled && audio === gaplessPlayer }
+
+    /// True from the moment the queue player moves on until the finished song's end is processed.
+    private var isMidTransition: Bool { gaplessNext != nil && audio.currentItem !== playingItem }
 
     init(library: MusicLibrary, drive: GoogleDriveConnection, artwork: TrackArtworkStore) {
         self.library = library
         self.drive = drive
         self.artwork = artwork
         drivePreloader = DrivePreloader(connection: drive)
-        timeObserver = audio.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.tick() }
-        }
-        rateObserver = audio.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
-            Task { @MainActor [weak self] in self?.updatePlayerState() }
-        }
+        let standard = AVPlayer()
+        standardPlayer = standard
+        audio = standard
+        // Without a queued next song, the queue player pauses at the end of a song like the standard player.
+        gaplessPlayer.actionAtItemEnd = .pause
+        attachObservers(to: standard)
         registerSystemControls()
         observeAudioSession()
     }
@@ -63,7 +86,7 @@ final class PlaybackController: ObservableObject {
     deinit {
         bufferingIndicatorTask?.cancel()
         artworkTask?.cancel()
-        if let timeObserver { audio.removeTimeObserver(timeObserver) }
+        if let timeObserver, let timeObserverPlayer { timeObserverPlayer.removeTimeObserver(timeObserver) }
         for token in notificationTokens + itemNotifications {
             NotificationCenter.default.removeObserver(token)
         }
@@ -81,6 +104,13 @@ final class PlaybackController: ObservableObject {
     func setPlaylistPreloadCount(_ count: Int) {
         playlistPreloadCount = min(max(count, 0), Self.maxPlaylistPreloadCount)
         updatePlaylistPreloading()
+    }
+
+    /// Takes effect from the next song the person starts. Turning it off returns to the original player.
+    func setGaplessPlayback(_ enabled: Bool) {
+        gaplessEnabled = enabled
+        if !enabled { discardGaplessNext() }
+        selectPlayer()
     }
 
     func togglePlayback(origin: ListeningOrigin = .app) {
@@ -140,6 +170,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func stopDrivePlayback() {
+        discardGaplessNext()
         drivePreloader.clear()
         guard currentTrack?.driveSource != nil else { return }
         detachItem(cause: .signedOut, origin: .app)
@@ -180,6 +211,7 @@ final class PlaybackController: ObservableObject {
         }
 
         detachItem(cause: cause, origin: origin)
+        selectPlayer()
         let track = library.resolve(selected)
         queue = tracks
         queueIndex = index
@@ -192,7 +224,8 @@ final class PlaybackController: ObservableObject {
         driveLoader = loader
 
         let item = AVPlayerItem(asset: asset)
-        audio.replaceCurrentItem(with: item)
+        replaceItem(with: item)
+        playingItem = item
         observe(item)
         beginSession(at: 0, cause: cause, origin: origin, moment: requested)
         resume(origin: origin)
@@ -268,7 +301,8 @@ final class PlaybackController: ObservableObject {
     }
 
     private func captureProgress(at moment: PlaybackMoment, endingAt end: TimeInterval? = nil) {
-        guard isPlaying, !restartAtBeginning, pendingSeek == nil, let elapsed = end ?? playbackPosition else { return }
+        guard isPlaying, !restartAtBeginning, pendingSeek == nil, end != nil || !isMidTransition,
+              let elapsed = end ?? playbackPosition else { return }
         position = elapsed
         listeningSession?.observe(elapsed, playing: audio.timeControlStatus == .playing, at: moment)
     }
@@ -282,9 +316,13 @@ final class PlaybackController: ObservableObject {
     private func tick() {
         guard isPlaying else { return }
         observeProgress()
+        prepareGaplessNextIfNeeded()
     }
 
     private func detachItem(cause: ListeningCause, origin: ListeningOrigin) {
+        discardGaplessNext()
+        playingItem = nil
+        gaplessAttemptedIndex = nil
         audio.pause()
         finishSession(cause: cause, origin: origin)
         isPlaying = false
@@ -300,7 +338,7 @@ final class PlaybackController: ObservableObject {
         itemNotifications.removeAll()
         audio.currentItem?.cancelPendingSeeks()
         audio.currentItem?.asset.cancelLoading()
-        audio.replaceCurrentItem(with: nil)
+        replaceItem(with: nil)
         driveLoader?.invalidate()
         driveLoader = nil
     }
@@ -358,6 +396,11 @@ final class PlaybackController: ObservableObject {
     }
 
     private func endPlayback(_ item: AVPlayerItem, reachedEnd: Bool) {
+        if reachedEnd, gaplessNext != nil, item === playingItem {
+            advanceGapless()
+            return
+        }
+        if !reachedEnd, item === audio.currentItem { discardGaplessNext() }
         guard item === audio.currentItem, !retryNeeded, !restartAtBeginning else { return }
         if reachedEnd && (!isPlaying || pendingSeek != nil) { return }
         audio.pause()
@@ -454,6 +497,120 @@ final class PlaybackController: ObservableObject {
             }
         }
         drivePreloader.update(sources: nearbySources, keeping: currentSource, canFetch: isPlaying && !isWaitingForAudio)
+    }
+
+    private func attachObservers(to player: AVPlayer) {
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.tick() }
+        }
+        timeObserverPlayer = player
+        rateObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.updatePlayerState() }
+        }
+    }
+
+    private func detachObservers() {
+        if let timeObserver, let timeObserverPlayer { timeObserverPlayer.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        timeObserverPlayer = nil
+        rateObserver = nil
+    }
+
+    /// Chooses the player for the current setting. It only switches while idle, so a song is never interrupted.
+    private func selectPlayer() {
+        let wanted: AVPlayer = gaplessEnabled ? gaplessPlayer : standardPlayer
+        guard wanted !== audio, audio.currentItem == nil else { return }
+        detachObservers()
+        audio = wanted
+        attachObservers(to: wanted)
+    }
+
+    private func replaceItem(with item: AVPlayerItem?) {
+        if audio === gaplessPlayer {
+            gaplessPlayer.removeAllItems()
+            if let item { gaplessPlayer.insert(item, after: nil) }
+        } else {
+            audio.replaceCurrentItem(with: item)
+        }
+    }
+
+    /// Queues the next song behind the current one shortly before the current one ends.
+    private func prepareGaplessNextIfNeeded() {
+        guard usesGaplessPlayer, gaplessNext == nil, hasNext, gaplessAttemptedIndex != queueIndex + 1,
+              isPlaying, pendingSeek == nil, !restartAtBeginning, !retryNeeded,
+              let current = audio.currentItem, current === playingItem, current.status == .readyToPlay,
+              duration > 0, duration - position <= Self.gaplessLeadTime else { return }
+
+        let index = queueIndex + 1
+        gaplessAttemptedIndex = index
+        let selected = queue[index]
+        let asset: AVURLAsset
+        let loader: DriveResourceLoader?
+        if let source = selected.driveSource {
+            guard source.accountID == drive.account?.id else { return }
+            let bufferedStart = isPlaylistQueue ? drivePreloader.bufferedStart(for: source) : nil
+            let remote = DriveResourceLoader(source: source, fileName: selected.fileName, connection: drive,
+                                             bufferedStart: bufferedStart)
+            asset = remote.makeAsset(fileName: selected.fileName)
+            loader = remote
+        } else if let url = library.url(for: selected), FileManager.default.fileExists(atPath: url.path) {
+            asset = AVURLAsset(url: url)
+            loader = nil
+        } else {
+            // A song that can't be prepared is reported normally when it is reached.
+            return
+        }
+
+        let item = AVPlayerItem(asset: asset)
+        gaplessPlayer.insert(item, after: nil)
+        gaplessPlayer.actionAtItemEnd = .advance
+        gaplessNext = GaplessNext(index: index, item: item, loader: loader)
+    }
+
+    private func discardGaplessNext() {
+        guard let next = gaplessNext else { return }
+        gaplessNext = nil
+        if audio === gaplessPlayer {
+            gaplessPlayer.remove(next.item)
+            gaplessPlayer.actionAtItemEnd = .pause
+        }
+        next.loader?.invalidate()
+        next.item.asset.cancelLoading()
+    }
+
+    /// Hands the session over to the song the queue player has already started, without stopping playback.
+    private func advanceGapless() {
+        guard let next = gaplessNext, isPlaying, pendingSeek == nil, queue.indices.contains(next.index) else { return }
+        finishSession(cause: .finished, origin: .system, endingAt: duration > 0 ? duration : nil)
+        gaplessNext = nil
+
+        tagTask?.cancel()
+        tagTask = nil
+        artworkTask?.cancel()
+        artworkTask = nil
+        itemObservers.removeAll()
+        for token in itemNotifications { NotificationCenter.default.removeObserver(token) }
+        itemNotifications.removeAll()
+        driveLoader?.invalidate()
+        driveLoader = next.loader
+
+        // The queue player moves on by itself; this only covers it not having done so yet.
+        if audio.currentItem !== next.item { gaplessPlayer.advanceToNextItem() }
+        gaplessPlayer.actionAtItemEnd = .pause
+        gaplessAttemptedIndex = nil
+        playingItem = next.item
+
+        queueIndex = next.index
+        let track = library.resolve(queue[next.index])
+        updateCurrentTrack(track)
+        position = 0
+        duration = track.duration
+        restartAtBeginning = false
+        retryNeeded = false
+        observe(next.item)
+        beginSession(at: 0, cause: .autoplay, origin: .system, moment: .now)
+        audio.play()
+        updatePlayerState()
     }
 
     private func releaseAudioSession() {

@@ -129,6 +129,7 @@ private struct MusicTabs: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("showRidesTab") private var showsRidesTab = true
     @AppStorage("playlistPreloadCount") private var playlistPreloadCount = 0
+    @AppStorage("gaplessPlayback") private var gaplessPlayback = false
     @State private var selectedTab = MusicTab.playlists
     @State private var visitedTabs: Set<MusicTab> = [.playlists]
     // Tapping the current tab again bumps its value, and the screen pops back to its main page.
@@ -175,6 +176,9 @@ private struct MusicTabs: View {
         .onChange(of: playlistPreloadCount, initial: true) { _, count in
             player.setPlaylistPreloadCount(count)
         }
+        .onChange(of: gaplessPlayback, initial: true) { _, enabled in
+            player.setGaplessPlayback(enabled)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 rides.becameActive()
@@ -213,7 +217,8 @@ private struct MusicTabs: View {
         case .connections: ConnectionsView(connection: drive, library: library, player: player)
         case .history: HistoryView(library: library, player: player)
         case .rides: RidesView(recorder: rides, library: library, player: player)
-        case .settings: SettingsView(showsRidesTab: $showsRidesTab, playlistPreloadCount: $playlistPreloadCount)
+        case .settings: SettingsView(showsRidesTab: $showsRidesTab, playlistPreloadCount: $playlistPreloadCount,
+                                        gaplessPlayback: $gaplessPlayback)
         }
     }
 
@@ -261,6 +266,7 @@ private struct BottomBarHeightKey: PreferenceKey {
 private struct SettingsView: View {
     @Binding var showsRidesTab: Bool
     @Binding var playlistPreloadCount: Int
+    @Binding var gaplessPlayback: Bool
     @AppStorage("appearanceMode") private var appearanceMode = AppearanceMode.dark
 
     var body: some View {
@@ -308,6 +314,12 @@ private struct SettingsView: View {
 
     private var playbackSettings: some View {
         Form {
+            Section {
+                Toggle("Gapless Playback", isOn: $gaplessPlayback)
+            } footer: {
+                Text("Gets the next song ready before the current one ends, so there is no pause between songs. It applies from the next song you start. Turn it off to go back to the original player.")
+            }
+
             Section {
                 Picker("Playlist Preloading", selection: $playlistPreloadCount) {
                     Text("Off").tag(0)
