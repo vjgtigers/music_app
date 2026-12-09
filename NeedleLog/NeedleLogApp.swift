@@ -82,6 +82,7 @@ private struct MusicTabs: View {
     @State private var visitedTabs: Set<MusicTab> = [.playlists]
     @State private var showsNowPlaying = false
     @State private var playbackIssue: String?
+    @State private var playerBarHeight: CGFloat = 0
 
     var body: some View {
         ZStack {
@@ -92,12 +93,16 @@ private struct MusicTabs: View {
                     .accessibilityHidden(selectedTab != tab)
             }
         }
+        // The mini-player appears after the screens are laid out, so reserve its height
+        // explicitly to let the last rows scroll clear of it.
+        .contentMargins(.bottom, playerBarHeight, for: .scrollContent)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 playerBar
                 tabBar
             }
         }
+        .onPreferenceChange(PlayerBarHeightKey.self) { playerBarHeight = $0 }
         .fullScreenCover(isPresented: $showsNowPlaying) {
             NowPlayingView(player: player)
                 .alert("Playback issue", isPresented: playbackIssueIsPresented(inQueue: true)) {
@@ -184,6 +189,16 @@ private struct MusicTabs: View {
 
     private var playerBar: some View {
         PlayerBar(player: player) { showsNowPlaying = true }
+            .background(GeometryReader { geometry in
+                Color.clear.preference(key: PlayerBarHeightKey.self, value: geometry.size.height)
+            })
+    }
+}
+
+private struct PlayerBarHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
