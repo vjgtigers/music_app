@@ -363,13 +363,14 @@ private struct SettingsView: View {
 }
 
 private enum StorageCategory: CaseIterable, Identifiable {
-    case songs, artwork, history, rides, scans
+    case importedSongs, driveDownloads, artwork, history, rides, scans
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .songs: "Offline Songs"
+        case .importedSongs: "Imported Songs"
+        case .driveDownloads: "Downloaded Drive Songs"
         case .artwork: "Artwork Cache"
         case .history: "Library Data and Listening History"
         case .rides: "Rides"
@@ -379,7 +380,7 @@ private enum StorageCategory: CaseIterable, Identifiable {
 
     var countTitle: String {
         switch self {
-        case .songs: "Songs"
+        case .importedSongs, .driveDownloads: "Songs"
         case .artwork: "Images"
         case .history: "Listening sessions"
         case .rides: "Rides"
@@ -389,7 +390,8 @@ private enum StorageCategory: CaseIterable, Identifiable {
 
     var deleteTitle: String {
         switch self {
-        case .songs: "Delete All Offline Songs"
+        case .importedSongs: "Delete All Imported Songs"
+        case .driveDownloads: "Delete All Downloaded Songs"
         case .artwork: "Clear Artwork Cache"
         case .history: "Clear Listening History"
         case .rides: "Delete All Rides"
@@ -399,7 +401,8 @@ private enum StorageCategory: CaseIterable, Identifiable {
 
     var footer: String {
         switch self {
-        case .songs: "Imported songs and their audio files. Deleting them also removes them from playlists and favorites. Google Drive songs aren’t affected."
+        case .importedSongs: "Songs you imported from Files, and their audio files. Deleting them also removes them from playlists and favorites. Google Drive songs aren’t affected."
+        case .driveDownloads: "Google Drive songs saved on this device for offline listening. Downloading songs isn’t available yet, so nothing is stored here."
         case .artwork: "Small thumbnails saved for song lists and the Lock Screen. They’re saved again as songs play."
         case .history: "The song list, playlists, favorites and every recorded listening session. Clearing the history keeps your songs and playlists."
         case .rides: "Recorded routes and their speed data. A ride that’s being recorded is kept."
@@ -409,7 +412,8 @@ private enum StorageCategory: CaseIterable, Identifiable {
 
     var confirmationTitle: String {
         switch self {
-        case .songs: "Delete all offline songs?"
+        case .importedSongs: "Delete all imported songs?"
+        case .driveDownloads: "Delete all downloaded songs?"
         case .artwork: "Clear the artwork cache?"
         case .history: "Clear your listening history?"
         case .rides: "Delete all rides?"
@@ -419,7 +423,8 @@ private enum StorageCategory: CaseIterable, Identifiable {
 
     var confirmationMessage: String {
         switch self {
-        case .songs: "The audio files are deleted from this device. This can’t be undone."
+        case .importedSongs: "The audio files are deleted from this device. This can’t be undone."
+        case .driveDownloads: "The downloaded copies are deleted from this device. The songs stay in Google Drive."
         case .artwork: "Artwork is saved again the next time songs play."
         case .history: "History, Recently Played, Most Played and Most Skipped start over. This can’t be undone."
         case .rides: "Every saved ride and its route is deleted. This can’t be undone."
@@ -440,7 +445,7 @@ private struct StorageUsage {
             .appendingPathComponent("NeedleLog", isDirectory: true) else { return StorageUsage() }
 
         var usage = StorageUsage()
-        usage.bytes[.songs] = size(of: root.appendingPathComponent("Audio", isDirectory: true)).bytes
+        usage.bytes[.importedSongs] = size(of: root.appendingPathComponent("Audio", isDirectory: true)).bytes
         let artwork = size(of: root.appendingPathComponent("Artwork", isDirectory: true))
         usage.bytes[.artwork] = artwork.bytes
         usage.artworkFiles = artwork.files
@@ -479,7 +484,7 @@ private struct StorageSettingsView: View {
     @State private var usage = StorageUsage()
     @State private var pendingDeletion: StorageCategory?
 
-    private var offlineSongIDs: Set<UUID> {
+    private var importedSongIDs: Set<UUID> {
         Set(library.snapshot.tracks.filter { $0.driveSource == nil }.map(\.id))
     }
 
@@ -521,7 +526,8 @@ private struct StorageSettingsView: View {
 
     private func count(for category: StorageCategory) -> Int {
         switch category {
-        case .songs: offlineSongIDs.count
+        case .importedSongs: importedSongIDs.count
+        case .driveDownloads: 0
         case .artwork: usage.artworkFiles
         case .history: library.snapshot.plays.count
         case .rides: rides.rides.count
@@ -544,7 +550,8 @@ private struct StorageSettingsView: View {
 
     private func delete(_ category: StorageCategory) async {
         switch category {
-        case .songs: library.deleteTracks(offlineSongIDs)
+        case .importedSongs: library.deleteTracks(importedSongIDs)
+        case .driveDownloads: break // Nothing to delete until Drive songs can be downloaded.
         case .artwork: await artwork.removeAll()
         case .history: library.clearListeningHistory()
         case .rides: rides.deleteFinishedRides()
