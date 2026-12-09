@@ -173,6 +173,8 @@ struct NowPlayingView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var draggedPosition: TimeInterval?
     @State private var visibleQueueIndex: Int?
+    @State private var centeredTrackID: UUID?
+    @State private var draggedQueueIndex: Int?
 
     var body: some View {
         NavigationStack {
@@ -182,6 +184,14 @@ struct NowPlayingView: View {
                     ForEach(tracks.indices, id: \.self) { index in
                         queueRow(tracks[index], at: index)
                             .id(index)
+                            // Touch and hold a song, then drag it to a new place in the queue.
+                            .onDrag {
+                                draggedQueueIndex = index
+                                return NSItemProvider(object: tracks[index].title as NSString)
+                            }
+                            .onDrop(of: [.text], delegate: QueueReorderDropDelegate(
+                                targetIndex: index, draggedIndex: $draggedQueueIndex, player: player
+                            ))
                     }
                 }
                 .scrollTargetLayout()
@@ -206,7 +216,9 @@ struct NowPlayingView: View {
         }
         .onChange(of: player.currentTrack?.id) { _, _ in draggedPosition = nil }
         .onChange(of: player.currentQueueIndex, initial: true) { _, index in
-            visibleQueueIndex = index
+            // Follow playback to a new song, but stay put when the current song only moved in the queue.
+            if player.currentTrack?.id != centeredTrackID { visibleQueueIndex = index }
+            centeredTrackID = player.currentTrack?.id
             draggedPosition = nil
         }
     }
@@ -361,6 +373,34 @@ struct NowPlayingView: View {
         .buttonStyle(.plain)
         .disabled(track == nil)
         .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
+    }
+}
+
+/// Moves the dragged song into each row it passes over, so the queue shows the new order while dragging.
+private struct QueueReorderDropDelegate: DropDelegate {
+    let targetIndex: Int
+    @Binding var draggedIndex: Int?
+    let player: PlaybackController
+
+    func validateDrop(info: DropInfo) -> Bool {
+        draggedIndex != nil
+    }
+
+    func dropEntered(info: DropInfo) {
+        guard let draggedIndex, draggedIndex != targetIndex else { return }
+        withAnimation {
+            player.moveQueuedTrack(from: draggedIndex, to: targetIndex)
+        }
+        self.draggedIndex = targetIndex
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggedIndex = nil
+        return true
     }
 }
 

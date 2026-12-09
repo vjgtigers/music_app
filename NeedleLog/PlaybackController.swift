@@ -173,6 +173,32 @@ final class PlaybackController: ObservableObject {
         start(at: index, in: queue, fromPlaylist: isPlaylistQueue, cause: .selection, origin: .app)
     }
 
+    /// Moves a song to a new place in the queue. The current song keeps playing; only the order around it changes.
+    func moveQueuedTrack(from source: Int, to destination: Int) {
+        guard source != destination, queue.indices.contains(source), queue.indices.contains(destination) else { return }
+
+        func movedIndex(_ index: Int) -> Int {
+            if index == source { return destination }
+            if source < index && index <= destination { return index - 1 }
+            if destination <= index && index < source { return index + 1 }
+            return index
+        }
+
+        queue.insert(queue.remove(at: source), at: destination)
+        queueIndex = movedIndex(queueIndex)
+        if let next = gaplessNext {
+            gaplessNext = GaplessNext(index: movedIndex(next.index), item: next.item, loader: next.loader)
+            // A song already queued for gapless playback is let go once it no longer follows the current one.
+            // While the queue player is already moving on to it, it is kept so the hand-over still finds it.
+            if movedIndex(next.index) != queueIndex + 1 && !isMidTransition { discardGaplessNext() }
+        }
+        gaplessAttemptedIndex = gaplessNext?.index
+        prepareSilenceTrims()
+        objectWillChange.send()
+        updatePlaylistPreloading()
+        updateNowPlaying()
+    }
+
     func playPrevious(origin: ListeningOrigin = .app) {
         if position > 3 || queueIndex == 0 {
             seek(to: 0, origin: origin, cause: .previous)
