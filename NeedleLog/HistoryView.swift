@@ -264,6 +264,7 @@ private extension ListeningCause {
         case .interrupted: "Audio interruption"
         case .routeLost: "Audio device disconnected"
         case .playbackError: "Playback error"
+        case .removed: "Song removed from library"
         }
     }
 }

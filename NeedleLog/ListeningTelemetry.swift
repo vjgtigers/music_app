@@ -12,6 +12,7 @@ enum ListeningCause: String, Codable {
     case interrupted = "audio_interruption"
     case routeLost = "audio_route_lost"
     case playbackError = "playback_error"
+    case removed = "song_removed"
 
     var isSkip: Bool { self == .next || self == .previous }
 }

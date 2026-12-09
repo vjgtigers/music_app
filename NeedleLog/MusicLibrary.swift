@@ -8,6 +8,9 @@ final class MusicLibrary: ObservableObject {
     @Published private(set) var isImporting = false
     @Published private(set) var storageIssue: String?
 
+    /// Sent when songs are deleted, before their files go, so playback can let go of them first.
+    let trackRemovals = PassthroughSubject<Set<UUID>, Never>()
+
     private let importer = AudioImporter()
     private var storage: LibraryStorage?
     private var hasUnsavedPlays = false
@@ -41,6 +44,37 @@ final class MusicLibrary: ObservableObject {
         let playlist = Playlist(id: UUID(), name: name)
         updated.playlists.append(playlist)
         return savePlaylistChanges(updated) ? playlist.id : nil
+    }
+
+    /// Removes songs from the library, every playlist and the favorites. Offline songs lose their audio file too,
+    /// while a Google Drive song's file stays in Drive. Listening history is kept.
+    @discardableResult
+    func deleteTracks(_ trackIDs: Set<UUID>) -> Bool {
+        let removed = snapshot.tracks.filter { trackIDs.contains($0.id) }
+        guard !removed.isEmpty else { return true }
+        guard let storage else { return false }
+
+        var updated = snapshot
+        updated.tracks.removeAll { trackIDs.contains($0.id) }
+        for index in updated.playlists.indices {
+            updated.playlists[index].trackIDs.removeAll(where: trackIDs.contains)
+        }
+        updated.favoriteTrackIDs.removeAll(where: trackIDs.contains)
+        do {
+            try storage.save(updated)
+        } catch {
+            storageIssue = "The song couldn’t be deleted. Check your available storage and try again."
+            return false
+        }
+        snapshot = updated
+        hasUnsavedPlays = false
+        storageIssue = nil
+
+        trackRemovals.send(trackIDs)
+        for track in removed where track.driveSource == nil {
+            try? FileManager.default.removeItem(at: storage.audioFolder.appendingPathComponent(track.fileName))
+        }
+        return true
     }
 
     func deletePlaylist(_ playlistID: UUID) -> Bool {

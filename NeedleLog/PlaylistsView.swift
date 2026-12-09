@@ -336,9 +336,21 @@ struct SongOptionsMenu: View {
     let library: MusicLibrary
     let track: Track
 
+    @State private var showsDeleteConfirmation = false
+
     var body: some View {
+        let savedTrack = library.resolve(track)
+        let isInLibrary = library.snapshot.tracks.contains { $0.id == savedTrack.id }
+
         Menu {
             AddToPlaylistMenu(library: library, track: track)
+            if isInLibrary {
+                Button(role: .destructive) {
+                    showsDeleteConfirmation = true
+                } label: {
+                    Label("Delete from Library", systemImage: "trash")
+                }
+            }
         } label: {
             Label("Song options", systemImage: "ellipsis")
                 .labelStyle(.iconOnly)
@@ -349,6 +361,14 @@ struct SongOptionsMenu: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Options for \(track.title)")
+        .alert("Delete “\(track.title)”?", isPresented: $showsDeleteConfirmation) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete Song", role: .destructive) { library.deleteTracks([savedTrack.id]) }
+        } message: {
+            Text(track.driveSource == nil
+                 ? "This removes the song and its audio file from your library, playlists and favorites."
+                 : "This removes the song from your library, playlists and favorites. The file stays in Google Drive.")
+        }
     }
 }
 

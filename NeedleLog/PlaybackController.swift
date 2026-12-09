@@ -53,6 +53,9 @@ final class PlaybackController: ObservableObject {
     private var silenceTasks: [String: Task<Void, Never>] = [:]
     private var silenceFailures: Set<String> = []
     private var didApplyLeadingTrim = false
+    private var artworkSubscription: AnyCancellable?
+    private var removalSubscription: AnyCancellable?
+    private var nowPlayingArtworkLookup: TrackArtworkKey?
 
     private static let silenceTrimsKey = "songSilenceTrims"
 
@@ -95,6 +98,12 @@ final class PlaybackController: ObservableObject {
         gaplessPlayer.actionAtItemEnd = .pause
         attachObservers(to: standard)
         silenceTrims = Self.loadSilenceTrims()
+        artworkSubscription = artwork.updates.sink { [weak self] key in
+            MainActor.assumeIsolated { self?.artworkUpdated(key) }
+        }
+        removalSubscription = library.trackRemovals.sink { [weak self] ids in
+            MainActor.assumeIsolated { self?.tracksRemoved(ids) }
+        }
         registerSystemControls()
         observeAudioSession()
     }
@@ -733,8 +742,52 @@ final class PlaybackController: ObservableObject {
         ]
         if let artist = track.artist { info[MPMediaItemPropertyArtist] = artist }
         if let album = track.album { info[MPMediaItemPropertyAlbumTitle] = album }
+
+        let artworkKey = TrackArtworkKey(track: track)
+        if let image = artwork.cachedImage(for: artworkKey) {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        } else if nowPlayingArtworkLookup != artworkKey {
+            // Artwork saved on an earlier play loads from disk once, then the Lock Screen is refreshed.
+            nowPlayingArtworkLookup = artworkKey
+            Task { [weak self, artwork] in
+                guard await artwork.image(for: artworkKey) != nil else { return }
+                self?.artworkUpdated(artworkKey)
+            }
+        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         updateCommandAvailability()
+    }
+
+    private func artworkUpdated(_ key: TrackArtworkKey) {
+        guard let currentTrack, TrackArtworkKey(track: currentTrack) == key else { return }
+        updateNowPlaying()
+    }
+
+    /// Lets go of songs that were just deleted: stops them if one is playing, otherwise drops them from the queue.
+    private func tracksRemoved(_ ids: Set<UUID>) {
+        guard queue.contains(where: { ids.contains($0.id) }) else { return }
+        discardGaplessNext()
+        gaplessAttemptedIndex = nil
+
+        if let playing = currentTrack, ids.contains(playing.id) {
+            detachItem(cause: .removed, origin: .app)
+            queue = []
+            queueIndex = 0
+            isPlaylistQueue = false
+            currentTrack = nil
+            position = 0
+            duration = 0
+            playbackIssue = nil
+            releaseAudioSession()
+            updateNowPlaying()
+            return
+        }
+
+        let playingID = currentTrack?.id
+        queue.removeAll { ids.contains($0.id) }
+        queueIndex = playingID.flatMap { id in queue.firstIndex { $0.id == id } } ?? 0
+        objectWillChange.send()
+        updateNowPlaying()
     }
 
     private func updateCommandAvailability() {

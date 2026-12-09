@@ -34,14 +34,7 @@ struct LibraryView: View {
             .navigationTitle("Library")
             .popsToRoot()
             .navigationDestination(for: LibraryFolder.self) { folder in
-                switch folder {
-                case .allSongs, .favorites:
-                    SongsFolderView(folder: folder, library: library, drive: drive, player: player)
-                default:
-                    // These folders are placeholders until their songs are added.
-                    ContentUnavailableView(folder.rawValue, systemImage: folder.icon, description: Text("Nothing here yet."))
-                        .navigationTitle(folder.rawValue)
-                }
+                SongsFolderView(folder: folder, library: library, drive: drive, player: player)
             }
         }
     }
@@ -57,21 +50,95 @@ private struct SongsFolderView: View {
     @State private var importIssue: String?
     @State private var search = ""
 
+    private static let rankedFolderLimit = 100
+    /// A play counts toward Most Played after this long, or once it reaches the end of the song.
+    private static let minimumPlaySeconds: TimeInterval = 30
+
+    /// Songs from the listening history, most recently played first.
+    private var recentTrackIDs: [UUID] {
+        var seen: Set<UUID> = []
+        var ids: [UUID] = []
+        for play in library.snapshot.plays.reversed() where play.secondsListened > 0 {
+            if seen.insert(play.trackID).inserted { ids.append(play.trackID) }
+        }
+        return ids
+    }
+
+    private var playCounts: [UUID: Int] {
+        var counts: [UUID: Int] = [:]
+        for play in library.snapshot.plays where play.reachedEnd || play.secondsListened >= Self.minimumPlaySeconds {
+            counts[play.trackID, default: 0] += 1
+        }
+        return counts
+    }
+
     private var folderTracks: [Track] {
-        guard folder == .favorites else { return library.snapshot.tracks }
-        let favorites = Set(library.snapshot.favoriteTrackIDs)
-        return library.snapshot.tracks.filter { favorites.contains($0.id) }
+        let tracks = library.snapshot.tracks
+        switch folder {
+        case .allSongs:
+            return tracks
+        case .favorites:
+            let favorites = Set(library.snapshot.favoriteTrackIDs)
+            return tracks.filter { favorites.contains($0.id) }
+        case .recentlyPlayed:
+            let byID = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return Array(recentTrackIDs.compactMap { byID[$0] }.prefix(Self.rankedFolderLimit))
+        case .mostPlayed:
+            let counts = playCounts
+            let recency = Dictionary(uniqueKeysWithValues: recentTrackIDs.enumerated().map { ($1, $0) })
+            let ranked = tracks.filter { counts[$0.id] != nil }.sorted { first, second in
+                let (firstCount, secondCount) = (counts[first.id] ?? 0, counts[second.id] ?? 0)
+                if firstCount != secondCount { return firstCount > secondCount }
+                return (recency[first.id] ?? .max) < (recency[second.id] ?? .max)
+            }
+            return Array(ranked.prefix(Self.rankedFolderLimit))
+        }
     }
 
     private var visibleTracks: [Track] {
-        folderTracks.filter { track in
+        let matching = folderTracks.filter { track in
             search.isEmpty || [track.title, track.artist, track.album].compactMap { $0 }
                 .contains { $0.localizedStandardContains(search) }
-        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+        // Recently Played and Most Played keep their ranking, so only the other folders sort by title.
+        guard folder == .allSongs || folder == .favorites else { return matching }
+        return matching.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    private func playsDetail(for track: Track, counts: [UUID: Int]) -> String? {
+        guard let count = counts[track.id] else { return nil }
+        let plays = "\(count) \(count == 1 ? "play" : "plays")"
+        return [plays, track.songListDetail].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private var emptyFolderView: some View {
+        switch folder {
+        case .allSongs:
+            ContentUnavailableView {
+                Label("Your library is empty", systemImage: "music.note.list")
+            } description: {
+                Text("Choose music files from Files to listen offline.")
+            } actions: {
+                Button("Import music") { presentsImporter = true }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!library.canImport)
+            }
+        case .favorites:
+            ContentUnavailableView("No favorites yet", systemImage: "heart",
+                                   description: Text("Tap the heart in the queue to add a song."))
+        case .recentlyPlayed:
+            ContentUnavailableView("Nothing played yet", systemImage: "clock",
+                                   description: Text("Songs you listen to will show up here."))
+        case .mostPlayed:
+            ContentUnavailableView("No plays yet", systemImage: "chart.bar",
+                                   description: Text("Songs you play for 30 seconds or more will be ranked here."))
+        }
     }
 
     var body: some View {
         let tracks = visibleTracks
+        let counts = folder == .mostPlayed ? playCounts : [:]
         // Drive songs from an account that isn't signed in stay listed but can't be played.
         let queue = tracks.filter { $0.canPlay(inDriveAccount: drive.account?.id) }
         List {
@@ -85,7 +152,7 @@ private struct SongsFolderView: View {
                     Button {
                         player.play(track, in: queue)
                     } label: {
-                        SongListLabel(track: track, detail: canPlay ? nil : "Sign in to this song’s Google account")
+                        SongListLabel(track: track, detail: canPlay ? playsDetail(for: track, counts: counts) : "Sign in to this song’s Google account")
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Plays this song")
@@ -100,20 +167,7 @@ private struct SongsFolderView: View {
         .listStyle(.plain)
         .overlay {
             if folderTracks.isEmpty && library.storageIssue == nil {
-                if folder == .favorites {
-                    ContentUnavailableView("No favorites yet", systemImage: "heart",
-                                           description: Text("Tap the heart in the queue to add a song."))
-                } else {
-                    ContentUnavailableView {
-                        Label("Your library is empty", systemImage: "music.note.list")
-                    } description: {
-                        Text("Choose music files from Files to listen offline.")
-                    } actions: {
-                        Button("Import music") { presentsImporter = true }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!library.canImport)
-                    }
-                }
+                emptyFolderView
             } else if !search.isEmpty && tracks.isEmpty {
                 ContentUnavailableView.search(text: search)
             }
