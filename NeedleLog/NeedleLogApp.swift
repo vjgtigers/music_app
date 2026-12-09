@@ -10,6 +10,7 @@ struct NeedleLogApp: App {
     @StateObject private var artwork: TrackArtworkStore
     @StateObject private var player: PlaybackController
     @StateObject private var rides = RideRecorder()
+    @AppStorage("appearanceMode") private var appearanceMode = AppearanceMode.dark
 
     init() {
         let library = MusicLibrary()
@@ -26,8 +27,24 @@ struct NeedleLogApp: App {
             MusicTabs(library: library, player: player, drive: drive, rides: rides)
                 .environmentObject(artwork)
                 .tint(.teal)
+                .preferredColorScheme(appearanceMode.colorScheme)
                 .task { await drive.restore() }
                 .onOpenURL { drive.openCallback($0) }
+        }
+    }
+}
+
+enum AppearanceMode: String, CaseIterable {
+    case dark = "Dark"
+    case light = "Light"
+    case system = "System"
+
+    /// `nil` lets the app follow the device's appearance.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .dark: .dark
+        case .light: .light
+        case .system: nil
         }
     }
 }
@@ -173,6 +190,7 @@ private struct MusicTabs: View {
 private struct SettingsView: View {
     @Binding var showsRidesTab: Bool
     @Binding var playlistPreloadCount: Int
+    @AppStorage("appearanceMode") private var appearanceMode = AppearanceMode.dark
 
     var body: some View {
         NavigationStack {
@@ -206,6 +224,11 @@ private struct SettingsView: View {
 
     private var appearanceSettings: some View {
         Form {
+            Picker("Theme", selection: $appearanceMode) {
+                ForEach(AppearanceMode.allCases, id: \.self) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
             Toggle("Show Rides Tab", isOn: $showsRidesTab)
         }
         .navigationTitle("Appearance")
