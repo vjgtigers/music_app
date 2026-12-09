@@ -1,7 +1,51 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum LibraryFolder: String, CaseIterable, Identifiable {
+    case allSongs = "All Songs"
+    case favorites = "Favorites"
+    case recentlyPlayed = "Recently Played"
+    case mostPlayed = "Most Played"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .allSongs: "music.note"
+        case .favorites: "heart"
+        case .recentlyPlayed: "clock"
+        case .mostPlayed: "chart.bar"
+        }
+    }
+}
+
 struct LibraryView: View {
+    @ObservedObject var library: MusicLibrary
+    let player: PlaybackController
+
+    var body: some View {
+        NavigationStack {
+            List(LibraryFolder.allCases) { folder in
+                NavigationLink(value: folder) {
+                    Label(folder.rawValue, systemImage: folder.icon)
+                }
+            }
+            .navigationTitle("Library")
+            .navigationDestination(for: LibraryFolder.self) { folder in
+                switch folder {
+                case .allSongs:
+                    AllSongsView(library: library, player: player)
+                default:
+                    // These folders are placeholders until their songs are added.
+                    ContentUnavailableView(folder.rawValue, systemImage: folder.icon, description: Text("Nothing here yet."))
+                        .navigationTitle(folder.rawValue)
+                }
+            }
+        }
+    }
+}
+
+private struct AllSongsView: View {
     @ObservedObject var library: MusicLibrary
     let player: PlaybackController
 
@@ -18,57 +62,55 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            let tracks = visibleTracks
-            List {
-                if let issue = library.storageIssue {
-                    Label(issue, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                }
-                ForEach(tracks) { track in
-                    HStack(spacing: 4) {
-                        Button {
-                            player.play(track, in: tracks)
-                        } label: {
-                            SongListLabel(track: track)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Plays this song")
-                        .contextMenu { AddToPlaylistMenu(library: library, track: track) }
+        let tracks = visibleTracks
+        List {
+            if let issue = library.storageIssue {
+                Label(issue, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            }
+            ForEach(tracks) { track in
+                HStack(spacing: 4) {
+                    Button {
+                        player.play(track, in: tracks)
+                    } label: {
+                        SongListLabel(track: track)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Plays this song")
+                    .contextMenu { AddToPlaylistMenu(library: library, track: track) }
 
-                        SongOptionsMenu(library: library, track: track)
-                    }
-                    .listRowInsets(SongListLabel.rowInsets)
+                    SongOptionsMenu(library: library, track: track)
                 }
+                .listRowInsets(SongListLabel.rowInsets)
             }
-            .listStyle(.plain)
-            .overlay {
-                if !library.snapshot.tracks.contains(where: { $0.driveSource == nil }) && library.storageIssue == nil {
-                    ContentUnavailableView {
-                        Label("Your library is empty", systemImage: "music.note.list")
-                    } description: {
-                        Text("Choose music files from Files to listen offline.")
-                    } actions: {
-                        Button("Import music") { presentsImporter = true }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!library.canImport)
-                    }
-                } else if !search.isEmpty && tracks.isEmpty {
-                    ContentUnavailableView.search(text: search)
-                }
-            }
-            .navigationTitle("Library")
-            .searchable(text: $search, prompt: "Songs, artists, albums")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if library.isImporting {
-                        ProgressView().accessibilityLabel("Importing music")
-                    } else {
-                        Button { presentsImporter = true } label: {
-                            Label("Import music", systemImage: "plus")
-                        }
+        }
+        .listStyle(.plain)
+        .overlay {
+            if !library.snapshot.tracks.contains(where: { $0.driveSource == nil }) && library.storageIssue == nil {
+                ContentUnavailableView {
+                    Label("Your library is empty", systemImage: "music.note.list")
+                } description: {
+                    Text("Choose music files from Files to listen offline.")
+                } actions: {
+                    Button("Import music") { presentsImporter = true }
+                        .buttonStyle(.borderedProminent)
                         .disabled(!library.canImport)
+                }
+            } else if !search.isEmpty && tracks.isEmpty {
+                ContentUnavailableView.search(text: search)
+            }
+        }
+        .navigationTitle("All Songs")
+        .searchable(text: $search, prompt: "Songs, artists, albums")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if library.isImporting {
+                    ProgressView().accessibilityLabel("Importing music")
+                } else {
+                    Button { presentsImporter = true } label: {
+                        Label("Import music", systemImage: "plus")
                     }
+                    .disabled(!library.canImport)
                 }
             }
         }
