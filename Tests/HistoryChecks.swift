@@ -94,6 +94,12 @@ struct HistoryChecks {
         precondition(!String(decoding: streamedData, as: UTF8.self).contains("\"details\""))
         let restoredStream = try JSONDecoder().decode(LibrarySnapshot.self, from: streamedData)
         precondition(restoredStream == legacyLibrary, "Keep compatibility with earlier histories")
+        precondition(restoredStream.favoriteTrackIDs.isEmpty, "Libraries saved before favorites have none")
+        var favoritedLibrary = legacyLibrary
+        favoritedLibrary.favoriteTrackIDs = [streamed.id]
+        let favoritedData = try JSONEncoder().encode(favoritedLibrary)
+        precondition(try JSONDecoder().decode(LibrarySnapshot.self, from: favoritedData) == favoritedLibrary,
+                     "Keep favorites when the library is saved")
         let streamedRow = String(decoding: restoredStream.historyCSV(), as: UTF8.self).components(separatedBy: "\r\n")[1]
         precondition(streamedRow.contains(",,2.00,false,"), "Omit unknown duration")
 

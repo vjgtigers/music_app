@@ -78,6 +78,28 @@ final class MusicLibrary: ObservableObject {
                      album: saved.album, duration: saved.duration, driveSource: source)
     }
 
+    func isFavorite(_ track: Track) -> Bool {
+        snapshot.favoriteTrackIDs.contains(resolve(track).id)
+    }
+
+    /// Favoriting a Google Drive song also saves it to the library so the Favorites folder can list it.
+    @discardableResult
+    func setFavorite(_ track: Track, to favorite: Bool) -> Bool {
+        var updated = snapshot
+        let track = resolve(track, in: updated.tracks)
+        if favorite {
+            guard !updated.favoriteTrackIDs.contains(track.id) else { return true }
+            if !updated.tracks.contains(where: { $0.id == track.id }) {
+                guard track.driveSource != nil else { return false }
+                updated.tracks.append(track)
+            }
+            updated.favoriteTrackIDs.append(track.id)
+        } else {
+            updated.favoriteTrackIDs.removeAll { $0 == track.id }
+        }
+        return updated == snapshot || savePlaylistChanges(updated)
+    }
+
     private func savePlaylistChanges(_ updated: LibrarySnapshot) -> Bool {
         guard let storage else { return false }
         do {

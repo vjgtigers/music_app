@@ -50,15 +50,17 @@ struct LibrarySnapshot: Codable, Equatable {
     var tracks: [Track]
     var plays: [ListeningPlay]
     var playlists: [Playlist]
+    var favoriteTrackIDs: [UUID]
 
     private enum CodingKeys: String, CodingKey {
-        case tracks, plays, playlists
+        case tracks, plays, playlists, favoriteTrackIDs
     }
 
-    init(tracks: [Track] = [], plays: [ListeningPlay] = [], playlists: [Playlist] = []) {
+    init(tracks: [Track] = [], plays: [ListeningPlay] = [], playlists: [Playlist] = [], favoriteTrackIDs: [UUID] = []) {
         self.tracks = tracks
         self.plays = plays
         self.playlists = playlists
+        self.favoriteTrackIDs = favoriteTrackIDs
     }
 
     init(from decoder: Decoder) throws {
@@ -66,6 +68,7 @@ struct LibrarySnapshot: Codable, Equatable {
         tracks = try values.decode([Track].self, forKey: .tracks)
         plays = try values.decode([ListeningPlay].self, forKey: .plays)
         playlists = try values.decodeIfPresent([Playlist].self, forKey: .playlists) ?? []
+        favoriteTrackIDs = try values.decodeIfPresent([UUID].self, forKey: .favoriteTrackIDs) ?? []
     }
 
     mutating func record(_ play: ListeningPlay) {

@@ -34,8 +34,8 @@ struct LibraryView: View {
             .navigationTitle("Library")
             .navigationDestination(for: LibraryFolder.self) { folder in
                 switch folder {
-                case .allSongs:
-                    AllSongsView(library: library, drive: drive, player: player)
+                case .allSongs, .favorites:
+                    SongsFolderView(folder: folder, library: library, drive: drive, player: player)
                 default:
                     // These folders are placeholders until their songs are added.
                     ContentUnavailableView(folder.rawValue, systemImage: folder.icon, description: Text("Nothing here yet."))
@@ -46,7 +46,8 @@ struct LibraryView: View {
     }
 }
 
-private struct AllSongsView: View {
+private struct SongsFolderView: View {
+    let folder: LibraryFolder
     @ObservedObject var library: MusicLibrary
     @ObservedObject var drive: GoogleDriveConnection
     let player: PlaybackController
@@ -55,8 +56,14 @@ private struct AllSongsView: View {
     @State private var importIssue: String?
     @State private var search = ""
 
+    private var folderTracks: [Track] {
+        guard folder == .favorites else { return library.snapshot.tracks }
+        let favorites = Set(library.snapshot.favoriteTrackIDs)
+        return library.snapshot.tracks.filter { favorites.contains($0.id) }
+    }
+
     private var visibleTracks: [Track] {
-        library.snapshot.tracks.filter { track in
+        folderTracks.filter { track in
             search.isEmpty || [track.title, track.artist, track.album].compactMap { $0 }
                 .contains { $0.localizedStandardContains(search) }
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -91,25 +98,32 @@ private struct AllSongsView: View {
         }
         .listStyle(.plain)
         .overlay {
-            if library.snapshot.tracks.isEmpty && library.storageIssue == nil {
-                ContentUnavailableView {
-                    Label("Your library is empty", systemImage: "music.note.list")
-                } description: {
-                    Text("Choose music files from Files to listen offline.")
-                } actions: {
-                    Button("Import music") { presentsImporter = true }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!library.canImport)
+            if folderTracks.isEmpty && library.storageIssue == nil {
+                if folder == .favorites {
+                    ContentUnavailableView("No favorites yet", systemImage: "heart",
+                                           description: Text("Tap the heart in the queue to add a song."))
+                } else {
+                    ContentUnavailableView {
+                        Label("Your library is empty", systemImage: "music.note.list")
+                    } description: {
+                        Text("Choose music files from Files to listen offline.")
+                    } actions: {
+                        Button("Import music") { presentsImporter = true }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!library.canImport)
+                    }
                 }
             } else if !search.isEmpty && tracks.isEmpty {
                 ContentUnavailableView.search(text: search)
             }
         }
-        .navigationTitle("All Songs")
+        .navigationTitle(folder.rawValue)
         .searchable(text: $search, prompt: "Songs, artists, albums")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if library.isImporting {
+                if folder != .allSongs {
+                    EmptyView()
+                } else if library.isImporting {
                     ProgressView().accessibilityLabel("Importing music")
                 } else {
                     Button { presentsImporter = true } label: {

@@ -108,7 +108,7 @@ private struct MusicTabs: View {
         }
         .onPreferenceChange(BottomBarHeightKey.self) { bottomBarHeight = $0 }
         .fullScreenCover(isPresented: $showsNowPlaying) {
-            NowPlayingView(player: player)
+            NowPlayingView(player: player, library: library)
                 .alert("Playback issue", isPresented: playbackIssueIsPresented(inQueue: true)) {
                     Button("OK", role: .cancel) {}
                 } message: {
