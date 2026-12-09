@@ -80,6 +80,8 @@ private struct MusicTabs: View {
     @AppStorage("playlistPreloadCount") private var playlistPreloadCount = 0
     @State private var selectedTab = MusicTab.playlists
     @State private var visitedTabs: Set<MusicTab> = [.playlists]
+    // Changing a tab's value rebuilds its screen, which returns it to its main page.
+    @State private var tabResets: [MusicTab: Int] = [:]
     @State private var showsNowPlaying = false
     @State private var playbackIssue: String?
     @State private var bottomBarHeight: CGFloat = 0
@@ -88,6 +90,7 @@ private struct MusicTabs: View {
         ZStack {
             ForEach(MusicTab.allCases.filter { visitedTabs.contains($0) }, id: \.self) { tab in
                 screen(for: tab)
+                    .id(tabResets[tab, default: 0])
                     .opacity(selectedTab == tab ? 1 : 0)
                     .allowsHitTesting(selectedTab == tab)
                     .accessibilityHidden(selectedTab != tab)
@@ -167,6 +170,7 @@ private struct MusicTabs: View {
         HStack(spacing: 0) {
             ForEach(MusicTab.allCases.filter { showsRidesTab || $0 != .rides }, id: \.self) { tab in
                 Button {
+                    if selectedTab == tab { tabResets[tab, default: 0] += 1 }
                     visitedTabs.insert(tab)
                     selectedTab = tab
                 } label: {
