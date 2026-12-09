@@ -146,7 +146,7 @@ private struct MusicTabs: View {
     private func screen(for tab: MusicTab) -> some View {
         switch tab {
         case .playlists: PlaylistsView(library: library, drive: drive, player: player)
-        case .library: LibraryView(library: library, player: player)
+        case .library: LibraryView(library: library, drive: drive, player: player)
         case .connections: ConnectionsView(connection: drive, library: library, player: player)
         case .history: HistoryView(library: library, player: player)
         case .rides: RidesView(recorder: rides, library: library, player: player)

@@ -21,6 +21,7 @@ private enum LibraryFolder: String, CaseIterable, Identifiable {
 
 struct LibraryView: View {
     @ObservedObject var library: MusicLibrary
+    @ObservedObject var drive: GoogleDriveConnection
     let player: PlaybackController
 
     var body: some View {
@@ -34,7 +35,7 @@ struct LibraryView: View {
             .navigationDestination(for: LibraryFolder.self) { folder in
                 switch folder {
                 case .allSongs:
-                    AllSongsView(library: library, player: player)
+                    AllSongsView(library: library, drive: drive, player: player)
                 default:
                     // These folders are placeholders until their songs are added.
                     ContentUnavailableView(folder.rawValue, systemImage: folder.icon, description: Text("Nothing here yet."))
@@ -47,6 +48,7 @@ struct LibraryView: View {
 
 private struct AllSongsView: View {
     @ObservedObject var library: MusicLibrary
+    @ObservedObject var drive: GoogleDriveConnection
     let player: PlaybackController
 
     @State private var presentsImporter = false
@@ -55,25 +57,27 @@ private struct AllSongsView: View {
 
     private var visibleTracks: [Track] {
         library.snapshot.tracks.filter { track in
-            guard track.driveSource == nil else { return false }
-            return search.isEmpty || [track.title, track.artist, track.album].compactMap { $0 }
+            search.isEmpty || [track.title, track.artist, track.album].compactMap { $0 }
                 .contains { $0.localizedStandardContains(search) }
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
     var body: some View {
         let tracks = visibleTracks
+        // Drive songs from an account that isn't signed in stay listed but can't be played.
+        let queue = tracks.filter { $0.canPlay(inDriveAccount: drive.account?.id) }
         List {
             if let issue = library.storageIssue {
                 Label(issue, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             }
             ForEach(tracks) { track in
+                let canPlay = track.canPlay(inDriveAccount: drive.account?.id)
                 HStack(spacing: 4) {
                     Button {
-                        player.play(track, in: tracks)
+                        player.play(track, in: queue)
                     } label: {
-                        SongListLabel(track: track)
+                        SongListLabel(track: track, detail: canPlay ? nil : "Sign in to this song’s Google account")
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Plays this song")
@@ -81,12 +85,13 @@ private struct AllSongsView: View {
 
                     SongOptionsMenu(library: library, track: track)
                 }
+                .disabled(!canPlay)
                 .listRowInsets(SongListLabel.rowInsets)
             }
         }
         .listStyle(.plain)
         .overlay {
-            if !library.snapshot.tracks.contains(where: { $0.driveSource == nil }) && library.storageIssue == nil {
+            if library.snapshot.tracks.isEmpty && library.storageIssue == nil {
                 ContentUnavailableView {
                     Label("Your library is empty", systemImage: "music.note.list")
                 } description: {

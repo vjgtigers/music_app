@@ -358,7 +358,7 @@ private func playlistStorageIssue(_ message: String?) -> some View {
     }
 }
 
-private extension Track {
+extension Track {
     func canPlay(inDriveAccount accountID: String?) -> Bool {
         guard let driveSource else { return true }
         return driveSource.accountID == accountID
