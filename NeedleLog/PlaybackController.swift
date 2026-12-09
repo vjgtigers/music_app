@@ -48,6 +48,12 @@ final class PlaybackController: ObservableObject {
     private var gaplessNext: GaplessNext?
     private var gaplessAttemptedIndex: Int?
     private var playingItem: AVPlayerItem?
+    private var skipSilenceEnabled = false
+    private var silenceTrims: [String: SongSilence] = [:]
+    private var silenceTasks: [String: Task<Void, Never>] = [:]
+    private var didApplyLeadingTrim = false
+
+    private static let silenceTrimsKey = "songSilenceTrims"
 
     /// The next song, already queued behind the current one so playback continues without a pause.
     private struct GaplessNext {
@@ -62,6 +68,14 @@ final class PlaybackController: ObservableObject {
     var hasNext: Bool { queue.indices.contains(queueIndex + 1) }
     var currentQueueIndex: Int? { queue.indices.contains(queueIndex) ? queueIndex : nil }
     var recordingPlayID: UUID? { listeningSession?.id }
+
+    /// The silence found at the edges of the current song, once its offline file has been scanned.
+    private var currentTrim: SongSilence? {
+        guard skipSilenceEnabled, let currentTrack else { return nil }
+        return silenceTrims[currentTrack.id.uuidString]
+    }
+
+    private var trimStart: TimeInterval { currentTrim?.leading ?? 0 }
 
     private var usesGaplessPlayer: Bool { gaplessEnabled && audio === gaplessPlayer }
 
@@ -79,6 +93,7 @@ final class PlaybackController: ObservableObject {
         // Without a queued next song, the queue player pauses at the end of a song like the standard player.
         gaplessPlayer.actionAtItemEnd = .pause
         attachObservers(to: standard)
+        silenceTrims = Self.loadSilenceTrims()
         registerSystemControls()
         observeAudioSession()
     }
@@ -111,6 +126,14 @@ final class PlaybackController: ObservableObject {
         gaplessEnabled = enabled
         if !enabled { discardGaplessNext() }
         selectPlayer()
+    }
+
+    /// Skips the silent stretches at the start and end of offline songs.
+    func setSkipSilence(_ enabled: Bool) {
+        skipSilenceEnabled = enabled
+        guard enabled else { return }
+        prepareSilenceTrims()
+        applyLeadingTrimIfNeeded()
     }
 
     func togglePlayback(origin: ListeningOrigin = .app) {
@@ -222,6 +245,8 @@ final class PlaybackController: ObservableObject {
         restartAtBeginning = false
         retryNeeded = false
         driveLoader = loader
+        didApplyLeadingTrim = false
+        prepareSilenceTrims()
 
         let item = AVPlayerItem(asset: asset)
         replaceItem(with: item)
@@ -260,7 +285,7 @@ final class PlaybackController: ObservableObject {
             isPlaying = true
             if restartAtBeginning {
                 beginSession(at: 0, cause: .replay, origin: origin, moment: .now)
-                seek(to: 0, origin: origin, cause: nil)
+                seek(to: trimStart, origin: origin, cause: nil)
             } else {
                 listeningSession?.requestResume(origin: origin, at: .now)
                 saveProgress()
@@ -316,6 +341,7 @@ final class PlaybackController: ObservableObject {
     private func tick() {
         guard isPlaying else { return }
         observeProgress()
+        skipTrailingSilenceIfNeeded()
         prepareGaplessNextIfNeeded()
     }
 
@@ -377,6 +403,7 @@ final class PlaybackController: ObservableObject {
             listeningSession?.updateDuration(seconds)
         }
         if item.status == .readyToPlay, driveLoader != nil, tagTask == nil { loadDriveTags(item) }
+        if item.status == .readyToPlay { applyLeadingTrimIfNeeded() }
         updatePlayerState()
     }
 
@@ -607,10 +634,62 @@ final class PlaybackController: ObservableObject {
         duration = track.duration
         restartAtBeginning = false
         retryNeeded = false
+        didApplyLeadingTrim = false
+        prepareSilenceTrims()
         observe(next.item)
         beginSession(at: 0, cause: .autoplay, origin: .system, moment: .now)
         audio.play()
         updatePlayerState()
+    }
+
+    private static func loadSilenceTrims() -> [String: SongSilence] {
+        guard let data = UserDefaults.standard.data(forKey: silenceTrimsKey),
+              let trims = try? JSONDecoder().decode([String: SongSilence].self, from: data) else { return [:] }
+        return trims
+    }
+
+    private func saveSilenceTrims() {
+        guard let data = try? JSONEncoder().encode(silenceTrims) else { return }
+        UserDefaults.standard.set(data, forKey: Self.silenceTrimsKey)
+    }
+
+    /// Scans the current and next offline songs so their silence is known before they are needed.
+    private func prepareSilenceTrims() {
+        guard skipSilenceEnabled else { return }
+        if let currentTrack { requestSilenceAnalysis(for: currentTrack) }
+        if queue.indices.contains(queueIndex + 1) { requestSilenceAnalysis(for: queue[queueIndex + 1]) }
+    }
+
+    private func requestSilenceAnalysis(for track: Track) {
+        let key = track.id.uuidString
+        guard track.driveSource == nil, silenceTrims[key] == nil, silenceTasks[key] == nil,
+              let url = library.url(for: track), FileManager.default.fileExists(atPath: url.path) else { return }
+        silenceTasks[key] = Task { [weak self] in
+            // A song that can't be read is stored as untrimmed so it isn't scanned again.
+            let result = await SilenceAnalyzer.analyze(url) ?? SongSilence(leading: 0, trailing: 0)
+            guard let self else { return }
+            silenceTasks[key] = nil
+            silenceTrims[key] = result
+            saveSilenceTrims()
+            if currentTrack?.id == track.id { applyLeadingTrimIfNeeded() }
+        }
+    }
+
+    /// Jumps past the silence at the start of the current song, once, as soon as both the scan and the audio are ready.
+    private func applyLeadingTrimIfNeeded() {
+        guard !didApplyLeadingTrim, let trim = currentTrim, trim.leading > 0,
+              let item = audio.currentItem, item === playingItem, item.status == .readyToPlay,
+              isPlaying, pendingSeek == nil, !restartAtBeginning else { return }
+        didApplyLeadingTrim = true
+        if position < trim.leading { seek(to: trim.leading, origin: .system, cause: nil) }
+    }
+
+    /// Treats the silence at the end of the song as the end, so the next song starts without it.
+    private func skipTrailingSilenceIfNeeded() {
+        guard let trim = currentTrim, trim.trailing > 0, isPlaying, pendingSeek == nil, !restartAtBeginning,
+              let item = audio.currentItem, item === playingItem,
+              duration > 0, position >= duration - trim.trailing else { return }
+        endPlayback(item, reachedEnd: true)
     }
 
     private func releaseAudioSession() {
@@ -693,5 +772,84 @@ final class PlaybackController: ObservableObject {
             }
             Task { @MainActor [weak self] in self?.pause(origin: .system, cause: .routeLost) }
         })
+    }
+}
+
+/// How much silence sits at the start and end of an offline song, in seconds.
+struct SongSilence: Codable, Equatable {
+    var leading: TimeInterval
+    var trailing: TimeInterval
+}
+
+/// Finds quiet stretches at the start and end of a song by decoding a few seconds of each edge.
+private enum SilenceAnalyzer {
+    private static let sampleRate = 8_000.0
+    private static let scanWindow: TimeInterval = 10
+    private static let minimumSongLength: TimeInterval = 20
+    /// About 50 dB below full scale for 16-bit audio.
+    private static let loudnessThreshold: Int32 = 100
+    private static let maxTrim: TimeInterval = 8
+    private static let minTrim: TimeInterval = 0.5
+    private static let startMargin: TimeInterval = 0.15
+    private static let endMargin: TimeInterval = 0.25
+
+    static func analyze(_ url: URL) async -> SongSilence? {
+        await Task.detached(priority: .utility) { await measure(url) }.value
+    }
+
+    private static func measure(_ url: URL) async -> SongSilence? {
+        let asset = AVURLAsset(url: url)
+        guard let duration = try? await asset.load(.duration).seconds, duration.isFinite, duration >= minimumSongLength,
+              let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
+
+        let window = min(scanWindow, duration)
+        let head = loudRange(in: asset, track: track, from: 0, length: window)
+        let tail = loudRange(in: asset, track: track, from: duration - window, length: window)
+        // A stretch with no loud sample at all is left alone instead of trimmed.
+        let leading = head.map { min(max($0.first - startMargin, 0), maxTrim) } ?? 0
+        let trailing = tail.map { min(max(duration - $0.last - endMargin, 0), maxTrim) } ?? 0
+        return SongSilence(leading: leading >= minTrim ? leading : 0, trailing: trailing >= minTrim ? trailing : 0)
+    }
+
+    /// The times of the first and last loud sample in part of the song, or nil if it is all quiet or unreadable.
+    private static func loudRange(in asset: AVURLAsset, track: AVAssetTrack, from start: TimeInterval,
+                                  length: TimeInterval) -> (first: TimeInterval, last: TimeInterval)? {
+        guard let reader = try? AVAssetReader(asset: asset) else { return nil }
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+            AVNumberOfChannelsKey: 1,
+            AVSampleRateKey: sampleRate
+        ]
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
+                                       duration: CMTime(seconds: length, preferredTimescale: 600))
+        guard reader.canAdd(output) else { return nil }
+        reader.add(output)
+        guard reader.startReading() else { return nil }
+
+        var index = 0
+        var first: Int?
+        var last: Int?
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            let sampleCount = CMBlockBufferGetDataLength(block) / 2
+            guard sampleCount > 0 else { continue }
+            var samples = [Int16](repeating: 0, count: sampleCount)
+            let status = samples.withUnsafeMutableBytes { bytes in
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: sampleCount * 2, destination: bytes.baseAddress!)
+            }
+            guard status == kCMBlockBufferNoErr else { return nil }
+            for (offset, sample) in samples.enumerated() where abs(Int32(sample)) > loudnessThreshold {
+                if first == nil { first = index + offset }
+                last = index + offset
+            }
+            index += sampleCount
+        }
+        guard reader.status == .completed, let first, let last else { return nil }
+        return (start + Double(first) / sampleRate, start + Double(last) / sampleRate)
     }
 }

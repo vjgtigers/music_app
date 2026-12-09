@@ -130,6 +130,7 @@ private struct MusicTabs: View {
     @AppStorage("showRidesTab") private var showsRidesTab = true
     @AppStorage("playlistPreloadCount") private var playlistPreloadCount = 0
     @AppStorage("gaplessPlayback") private var gaplessPlayback = false
+    @AppStorage("skipSilence") private var skipsSilence = false
     @State private var selectedTab = MusicTab.playlists
     @State private var visitedTabs: Set<MusicTab> = [.playlists]
     // Tapping the current tab again bumps its value, and the screen pops back to its main page.
@@ -179,6 +180,9 @@ private struct MusicTabs: View {
         .onChange(of: gaplessPlayback, initial: true) { _, enabled in
             player.setGaplessPlayback(enabled)
         }
+        .onChange(of: skipsSilence, initial: true) { _, enabled in
+            player.setSkipSilence(enabled)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 rides.becameActive()
@@ -218,7 +222,7 @@ private struct MusicTabs: View {
         case .history: HistoryView(library: library, player: player)
         case .rides: RidesView(recorder: rides, library: library, player: player)
         case .settings: SettingsView(showsRidesTab: $showsRidesTab, playlistPreloadCount: $playlistPreloadCount,
-                                        gaplessPlayback: $gaplessPlayback)
+                                        gaplessPlayback: $gaplessPlayback, skipsSilence: $skipsSilence)
         }
     }
 
@@ -267,6 +271,7 @@ private struct SettingsView: View {
     @Binding var showsRidesTab: Bool
     @Binding var playlistPreloadCount: Int
     @Binding var gaplessPlayback: Bool
+    @Binding var skipsSilence: Bool
     @AppStorage("appearanceMode") private var appearanceMode = AppearanceMode.dark
 
     var body: some View {
@@ -318,6 +323,12 @@ private struct SettingsView: View {
                 Toggle("Gapless Playback", isOn: $gaplessPlayback)
             } footer: {
                 Text("Gets the next song ready before the current one ends, so there is no pause between songs. It applies from the next song you start. Turn it off to go back to the original player.")
+            }
+
+            Section {
+                Toggle("Skip Silence at Song Edges", isOn: $skipsSilence)
+            } footer: {
+                Text("Jumps past silence at the start of a song and moves on when the end goes quiet. It scans offline songs the first time they play, so Google Drive songs aren’t affected.")
             }
 
             Section {
