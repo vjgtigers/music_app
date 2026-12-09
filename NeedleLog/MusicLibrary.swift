@@ -46,6 +46,26 @@ final class MusicLibrary: ObservableObject {
         return savePlaylistChanges(updated) ? playlist.id : nil
     }
 
+    /// Erases every recorded listening session. Songs, playlists and favorites are kept.
+    @discardableResult
+    func clearListeningHistory() -> Bool {
+        guard !snapshot.plays.isEmpty else { return true }
+        guard let storage else { return false }
+
+        var updated = snapshot
+        updated.plays.removeAll()
+        do {
+            try storage.save(updated)
+        } catch {
+            storageIssue = "Listening history couldn’t be cleared. Check your available storage and try again."
+            return false
+        }
+        snapshot = updated
+        hasUnsavedPlays = false
+        storageIssue = nil
+        return true
+    }
+
     /// Removes songs from the library, every playlist and the favorites. Offline songs lose their audio file too,
     /// while a Google Drive song's file stays in Drive. Listening history is kept.
     @discardableResult

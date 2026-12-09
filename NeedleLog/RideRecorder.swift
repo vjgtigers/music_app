@@ -57,6 +57,20 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
 
     func cancelStart() { isStarting = false }
 
+    /// Deletes every finished ride. A ride that is still being recorded is kept.
+    func deleteFinishedRides() {
+        guard let store else { return }
+        var remaining: [MotorcycleRide] = []
+        for ride in rides {
+            if store.remove(ride) {
+                unsaved.removeValue(forKey: ride.id)
+            } else {
+                remaining.append(ride)
+            }
+        }
+        rides = remaining
+    }
+
     func checkpoint() {
         if let activeRide { unsaved[activeRide.id] = activeRide }
         for ride in Array(unsaved.values) { persist(ride) }
@@ -174,6 +188,13 @@ private struct RideFiles {
             }
         }
         return (rides, unreadable)
+    }
+
+    /// Returns whether the ride's file is gone.
+    func remove(_ ride: MotorcycleRide) -> Bool {
+        let url = folder.appendingPathComponent(ride.id.uuidString).appendingPathExtension("json")
+        try? FileManager.default.removeItem(at: url)
+        return !FileManager.default.fileExists(atPath: url.path)
     }
 
     func save(_ ride: MotorcycleRide) throws {

@@ -222,7 +222,8 @@ private struct MusicTabs: View {
         case .history: HistoryView(library: library, player: player)
         case .rides: RidesView(recorder: rides, library: library, player: player)
         case .settings: SettingsView(showsRidesTab: $showsRidesTab, playlistPreloadCount: $playlistPreloadCount,
-                                        gaplessPlayback: $gaplessPlayback, skipsSilence: $skipsSilence)
+                                        gaplessPlayback: $gaplessPlayback, skipsSilence: $skipsSilence,
+                                        library: library, rides: rides, player: player)
         }
     }
 
@@ -272,6 +273,9 @@ private struct SettingsView: View {
     @Binding var playlistPreloadCount: Int
     @Binding var gaplessPlayback: Bool
     @Binding var skipsSilence: Bool
+    let library: MusicLibrary
+    let rides: RideRecorder
+    let player: PlaybackController
     @AppStorage("appearanceMode") private var appearanceMode = AppearanceMode.dark
 
     var body: some View {
@@ -288,6 +292,12 @@ private struct SettingsView: View {
                         playbackSettings
                     } label: {
                         Label("Playback", systemImage: "play.circle")
+                    }
+
+                    NavigationLink {
+                        StorageSettingsView(library: library, rides: rides, player: player)
+                    } label: {
+                        Label("Storage", systemImage: "internaldrive")
                     }
                 }
 
@@ -349,5 +359,197 @@ private struct SettingsView: View {
             }
         }
         .navigationTitle("Playback")
+    }
+}
+
+private enum StorageCategory: CaseIterable, Identifiable {
+    case songs, artwork, history, rides, scans
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .songs: "Offline Songs"
+        case .artwork: "Artwork Cache"
+        case .history: "Library Data and Listening History"
+        case .rides: "Rides"
+        case .scans: "Silence Scans"
+        }
+    }
+
+    var countTitle: String {
+        switch self {
+        case .songs: "Songs"
+        case .artwork: "Images"
+        case .history: "Listening sessions"
+        case .rides: "Rides"
+        case .scans: "Songs scanned"
+        }
+    }
+
+    var deleteTitle: String {
+        switch self {
+        case .songs: "Delete All Offline Songs"
+        case .artwork: "Clear Artwork Cache"
+        case .history: "Clear Listening History"
+        case .rides: "Delete All Rides"
+        case .scans: "Clear Silence Scans"
+        }
+    }
+
+    var footer: String {
+        switch self {
+        case .songs: "Imported songs and their audio files. Deleting them also removes them from playlists and favorites. Google Drive songs aren’t affected."
+        case .artwork: "Small thumbnails saved for song lists and the Lock Screen. They’re saved again as songs play."
+        case .history: "The song list, playlists, favorites and every recorded listening session. Clearing the history keeps your songs and playlists."
+        case .rides: "Recorded routes and their speed data. A ride that’s being recorded is kept."
+        case .scans: "Where each song’s silence starts and ends, used by Skip Silence. Songs are scanned again when they next play."
+        }
+    }
+
+    var confirmationTitle: String {
+        switch self {
+        case .songs: "Delete all offline songs?"
+        case .artwork: "Clear the artwork cache?"
+        case .history: "Clear your listening history?"
+        case .rides: "Delete all rides?"
+        case .scans: "Clear silence scans?"
+        }
+    }
+
+    var confirmationMessage: String {
+        switch self {
+        case .songs: "The audio files are deleted from this device. This can’t be undone."
+        case .artwork: "Artwork is saved again the next time songs play."
+        case .history: "History, Recently Played, Most Played and Most Skipped start over. This can’t be undone."
+        case .rides: "Every saved ride and its route is deleted. This can’t be undone."
+        case .scans: "Skip Silence scans songs again the next time they play."
+        }
+    }
+}
+
+/// How much space Needle Log's saved data uses, measured from its folder in Application Support.
+private struct StorageUsage {
+    var bytes: [StorageCategory: Int64] = [:]
+    var artworkFiles = 0
+
+    var total: Int64 { bytes.values.reduce(0, +) }
+
+    static func measure() -> StorageUsage {
+        guard let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("NeedleLog", isDirectory: true) else { return StorageUsage() }
+
+        var usage = StorageUsage()
+        usage.bytes[.songs] = size(of: root.appendingPathComponent("Audio", isDirectory: true)).bytes
+        let artwork = size(of: root.appendingPathComponent("Artwork", isDirectory: true))
+        usage.bytes[.artwork] = artwork.bytes
+        usage.artworkFiles = artwork.files
+        usage.bytes[.history] = size(of: root.appendingPathComponent("Library.json")).bytes
+        usage.bytes[.rides] = size(of: root.appendingPathComponent("Rides", isDirectory: true)).bytes
+        return usage
+    }
+
+    private static func size(of url: URL) -> (bytes: Int64, files: Int) {
+        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey]
+        func fileSize(_ file: URL) -> Int64? {
+            guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true else { return nil }
+            return Int64(values.totalFileAllocatedSize ?? 0)
+        }
+
+        if let single = fileSize(url) { return (single, 1) }
+        guard let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: Array(keys)) else { return (0, 0) }
+        var bytes: Int64 = 0
+        var count = 0
+        for case let file as URL in files {
+            if let size = fileSize(file) {
+                bytes += size
+                count += 1
+            }
+        }
+        return (bytes, count)
+    }
+}
+
+private struct StorageSettingsView: View {
+    @ObservedObject var library: MusicLibrary
+    @ObservedObject var rides: RideRecorder
+    let player: PlaybackController
+    @EnvironmentObject private var artwork: TrackArtworkStore
+
+    @State private var usage = StorageUsage()
+    @State private var pendingDeletion: StorageCategory?
+
+    private var offlineSongIDs: Set<UUID> {
+        Set(library.snapshot.tracks.filter { $0.driveSource == nil }.map(\.id))
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Used by Needle Log", value: format(usage.total))
+            } footer: {
+                Text("Deleting asks you to confirm first, and Cancel leaves everything as it is.")
+            }
+
+            ForEach(StorageCategory.allCases) { category in
+                Section {
+                    LabeledContent(category.title, value: format(usage.bytes[category] ?? 0))
+                    LabeledContent(category.countTitle, value: count(for: category).formatted())
+                    Button(category.deleteTitle, role: .destructive) { pendingDeletion = category }
+                        .disabled(count(for: category) == 0 || (category == .rides && rides.activeRide != nil))
+                } footer: {
+                    Text(category.footer)
+                }
+            }
+        }
+        .navigationTitle("Storage")
+        .task { await refresh() }
+        .confirmationDialog(
+            pendingDeletion?.confirmationTitle ?? "",
+            isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingDeletion
+        ) { category in
+            Button(category.deleteTitle, role: .destructive) {
+                Task { await delete(category) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { category in
+            Text(category.confirmationMessage)
+        }
+    }
+
+    private func count(for category: StorageCategory) -> Int {
+        switch category {
+        case .songs: offlineSongIDs.count
+        case .artwork: usage.artworkFiles
+        case .history: library.snapshot.plays.count
+        case .rides: rides.rides.count
+        case .scans: player.silenceScanCount
+        }
+    }
+
+    private func format(_ bytes: Int64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowsNonnumericFormatting = false
+        return formatter.string(fromByteCount: bytes)
+    }
+
+    private func refresh() async {
+        var measured = await Task.detached(priority: .utility) { StorageUsage.measure() }.value
+        measured.bytes[.scans] = Int64(player.silenceScanBytes)
+        usage = measured
+    }
+
+    private func delete(_ category: StorageCategory) async {
+        switch category {
+        case .songs: library.deleteTracks(offlineSongIDs)
+        case .artwork: await artwork.removeAll()
+        case .history: library.clearListeningHistory()
+        case .rides: rides.deleteFinishedRides()
+        case .scans: player.clearSilenceScans()
+        }
+        await refresh()
     }
 }

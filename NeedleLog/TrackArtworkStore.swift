@@ -51,6 +51,12 @@ final class TrackArtworkStore: ObservableObject {
         return remember(data, for: key)
     }
 
+    /// Deletes every saved thumbnail. They are saved again the next time a song plays.
+    func removeAll() async {
+        images.removeAllObjects()
+        await files.removeAll()
+    }
+
     func captureIfNeeded(for key: TrackArtworkKey, from asset: AVAsset) async {
         guard cachedImage(for: key) == nil, !Task.isCancelled else { return }
         if let existing = await files.read(key), existing.isEmpty || remember(existing, for: key) != nil {
@@ -110,6 +116,11 @@ private actor TrackArtworkFiles {
     func read(_ key: TrackArtworkKey) -> Data? {
         guard let directory else { return nil }
         return try? Data(contentsOf: directory.appendingPathComponent(key.filename).appendingPathExtension("jpg"))
+    }
+
+    func removeAll() {
+        guard let directory else { return }
+        try? FileManager.default.removeItem(at: directory)
     }
 
     func write(_ data: Data, for key: TrackArtworkKey) throws {

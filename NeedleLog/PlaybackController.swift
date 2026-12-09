@@ -138,6 +138,19 @@ final class PlaybackController: ObservableObject {
         selectPlayer()
     }
 
+    var silenceScanCount: Int { silenceTrims.count }
+
+    var silenceScanBytes: Int { (try? JSONEncoder().encode(silenceTrims).count) ?? 0 }
+
+    /// Forgets every saved silence scan. Songs are scanned again when they next play with Skip Silence on.
+    func clearSilenceScans() {
+        for task in silenceTasks.values { task.cancel() }
+        silenceTasks.removeAll()
+        silenceFailures.removeAll()
+        silenceTrims.removeAll()
+        UserDefaults.standard.removeObject(forKey: Self.silenceTrimsKey)
+    }
+
     /// Skips the silent stretches at the start and end of offline songs.
     func setSkipSilence(_ enabled: Bool) {
         skipSilenceEnabled = enabled
@@ -692,6 +705,7 @@ final class PlaybackController: ObservableObject {
         silenceTasks[key] = Task { [weak self] in
             let result = await SilenceAnalyzer.analyze(asset)
             loader?.invalidate()
+            guard !Task.isCancelled else { return }
             // A network failure is retried the next time the app runs; any other result is saved.
             let networkFailed = result == nil && loader?.failure != nil
             guard let self else { return }
