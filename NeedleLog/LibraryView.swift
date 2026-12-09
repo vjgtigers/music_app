@@ -6,6 +6,7 @@ private enum LibraryFolder: String, CaseIterable, Identifiable {
     case favorites = "Favorites"
     case recentlyPlayed = "Recently Played"
     case mostPlayed = "Most Played"
+    case mostSkipped = "Most Skipped"
 
     var id: String { rawValue }
 
@@ -15,6 +16,7 @@ private enum LibraryFolder: String, CaseIterable, Identifiable {
         case .favorites: "heart"
         case .recentlyPlayed: "clock"
         case .mostPlayed: "chart.bar"
+        case .mostSkipped: "forward.end"
         }
     }
 }
@@ -53,6 +55,8 @@ private struct SongsFolderView: View {
     private static let rankedFolderLimit = 100
     /// A play counts toward Most Played after this long, or once it reaches the end of the song.
     private static let minimumPlaySeconds: TimeInterval = 30
+    /// Pressing Next counts as a skip only before this fraction of the song has played.
+    private static let skipCutoff = 0.85
 
     /// Songs from the listening history, most recently played first.
     private var recentTrackIDs: [UUID] {
@@ -72,6 +76,29 @@ private struct SongsFolderView: View {
         return counts
     }
 
+    /// Skips are songs ended with Next, from the app or the Lock Screen, before they were mostly over.
+    /// Going back, picking another song, and interruptions are left out because they don't say the song was unwanted.
+    private var skipCounts: [UUID: Int] {
+        var counts: [UUID: Int] = [:]
+        for play in library.snapshot.plays {
+            guard let details = play.details, let end = details.end, end.cause == .next else { continue }
+            if let duration = details.duration, duration > 0, end.position >= duration * Self.skipCutoff { continue }
+            counts[play.trackID, default: 0] += 1
+        }
+        return counts
+    }
+
+    /// Songs with a count, highest first, with ties going to the song played most recently.
+    private func rankedTracks(by counts: [UUID: Int]) -> [Track] {
+        let recency = Dictionary(uniqueKeysWithValues: recentTrackIDs.enumerated().map { ($1, $0) })
+        let ranked = library.snapshot.tracks.filter { counts[$0.id] != nil }.sorted { first, second in
+            let (firstCount, secondCount) = (counts[first.id] ?? 0, counts[second.id] ?? 0)
+            if firstCount != secondCount { return firstCount > secondCount }
+            return (recency[first.id] ?? .max) < (recency[second.id] ?? .max)
+        }
+        return Array(ranked.prefix(Self.rankedFolderLimit))
+    }
+
     private var folderTracks: [Track] {
         let tracks = library.snapshot.tracks
         switch folder {
@@ -84,14 +111,9 @@ private struct SongsFolderView: View {
             let byID = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             return Array(recentTrackIDs.compactMap { byID[$0] }.prefix(Self.rankedFolderLimit))
         case .mostPlayed:
-            let counts = playCounts
-            let recency = Dictionary(uniqueKeysWithValues: recentTrackIDs.enumerated().map { ($1, $0) })
-            let ranked = tracks.filter { counts[$0.id] != nil }.sorted { first, second in
-                let (firstCount, secondCount) = (counts[first.id] ?? 0, counts[second.id] ?? 0)
-                if firstCount != secondCount { return firstCount > secondCount }
-                return (recency[first.id] ?? .max) < (recency[second.id] ?? .max)
-            }
-            return Array(ranked.prefix(Self.rankedFolderLimit))
+            return rankedTracks(by: playCounts)
+        case .mostSkipped:
+            return rankedTracks(by: skipCounts)
         }
     }
 
@@ -105,10 +127,19 @@ private struct SongsFolderView: View {
         return matching.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
-    private func playsDetail(for track: Track, counts: [UUID: Int]) -> String? {
+    /// The counts shown on each row of the ranked folders.
+    private var rankCounts: [UUID: Int] {
+        switch folder {
+        case .mostPlayed: playCounts
+        case .mostSkipped: skipCounts
+        default: [:]
+        }
+    }
+
+    private func countDetail(for track: Track, counts: [UUID: Int]) -> String? {
         guard let count = counts[track.id] else { return nil }
-        let plays = "\(count) \(count == 1 ? "play" : "plays")"
-        return [plays, track.songListDetail].compactMap { $0 }.joined(separator: " · ")
+        let noun = folder == .mostSkipped ? "skip" : "play"
+        return ["\(count) \(noun)\(count == 1 ? "" : "s")", track.songListDetail].compactMap { $0 }.joined(separator: " · ")
     }
 
     @ViewBuilder
@@ -133,12 +164,15 @@ private struct SongsFolderView: View {
         case .mostPlayed:
             ContentUnavailableView("No plays yet", systemImage: "chart.bar",
                                    description: Text("Songs you play for 30 seconds or more will be ranked here."))
+        case .mostSkipped:
+            ContentUnavailableView("No skips yet", systemImage: "forward.end",
+                                   description: Text("Songs you skip with Next before they’re mostly over will be ranked here."))
         }
     }
 
     var body: some View {
         let tracks = visibleTracks
-        let counts = folder == .mostPlayed ? playCounts : [:]
+        let counts = rankCounts
         // Drive songs from an account that isn't signed in stay listed but can't be played.
         let queue = tracks.filter { $0.canPlay(inDriveAccount: drive.account?.id) }
         List {
@@ -152,7 +186,7 @@ private struct SongsFolderView: View {
                     Button {
                         player.play(track, in: queue)
                     } label: {
-                        SongListLabel(track: track, detail: canPlay ? playsDetail(for: track, counts: counts) : "Sign in to this song’s Google account")
+                        SongListLabel(track: track, detail: canPlay ? countDetail(for: track, counts: counts) : "Sign in to this song’s Google account")
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Plays this song")
