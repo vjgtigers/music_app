@@ -328,7 +328,13 @@ private struct SettingsView: View {
             Section {
                 Toggle("Skip Silence at Song Edges", isOn: $skipsSilence)
             } footer: {
-                Text("Jumps past silence at the start of a song and moves on when the end goes quiet. It scans each song once, the first time it plays. For Google Drive songs that uses a little data, one time only.")
+                Text("""
+                    Jumps past silence at the start of a song and moves on when the end goes quiet. It scans each song once, the first time it plays. For Google Drive songs that uses a little data, one time only.
+
+                    • The first play of a song that hasn’t been scanned yet can start with a moment of silence.
+                    • Quiet intros, fade-outs, live recordings and songs that end in silence on purpose may be cut short.
+                    • Skipped silence doesn’t count as time listened, and History may show a position jump where it was skipped.
+                    """)
             }
 
             Section {
