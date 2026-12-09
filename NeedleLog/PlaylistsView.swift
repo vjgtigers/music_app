@@ -25,6 +25,7 @@ struct PlaylistsView: View {
                 }
             }
             .navigationTitle("Playlists")
+            .popsToRoot()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("New Playlist", systemImage: "plus") {

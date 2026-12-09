@@ -69,6 +69,7 @@ struct RidesView: View {
                 }
             }
             .navigationTitle("Rides")
+            .popsToRoot()
         }
     }
 }

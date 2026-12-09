@@ -19,6 +19,7 @@ struct ConnectionsView: View {
                 }
             }
             .navigationTitle("Connections")
+            .popsToRoot()
             .navigationDestination(for: Provider.self) { provider in
                 switch provider {
                 case .googleDrive:

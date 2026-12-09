@@ -50,6 +50,7 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle("History")
+            .popsToRoot()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

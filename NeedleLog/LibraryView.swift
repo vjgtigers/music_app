@@ -32,6 +32,7 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("Library")
+            .popsToRoot()
             .navigationDestination(for: LibraryFolder.self) { folder in
                 switch folder {
                 case .allSongs, .favorites:

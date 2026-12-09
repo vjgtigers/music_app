@@ -49,6 +49,57 @@ enum AppearanceMode: String, CaseIterable {
     }
 }
 
+private struct TabResetTokenKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+
+extension EnvironmentValues {
+    /// Changes when the person taps the tab they are already on.
+    var tabResetToken: Int {
+        get { self[TabResetTokenKey.self] }
+        set { self[TabResetTokenKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Apply to a tab's first page so tapping its tab again slides back to it.
+    func popsToRoot() -> some View {
+        modifier(PopToRoot())
+    }
+}
+
+struct PopToRoot: ViewModifier {
+    @Environment(\.tabResetToken) private var token
+
+    func body(content: Content) -> some View {
+        content.background(NavigationPopper(token: token))
+    }
+}
+
+/// Reaches the UIKit navigation controller behind a NavigationStack to pop with the native slide.
+private struct NavigationPopper: UIViewControllerRepresentable {
+    let token: Int
+
+    final class Coordinator {
+        var token: Int
+        init(token: Int) { self.token = token }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(token: token) }
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        UIViewController()
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        guard context.coordinator.token != token else { return }
+        context.coordinator.token = token
+        DispatchQueue.main.async {
+            controller.navigationController?.popToRootViewController(animated: true)
+        }
+    }
+}
+
 private enum MusicTab: String, CaseIterable {
     case playlists = "Playlists"
     case library = "Library"
@@ -80,7 +131,7 @@ private struct MusicTabs: View {
     @AppStorage("playlistPreloadCount") private var playlistPreloadCount = 0
     @State private var selectedTab = MusicTab.playlists
     @State private var visitedTabs: Set<MusicTab> = [.playlists]
-    // Changing a tab's value rebuilds its screen, which returns it to its main page.
+    // Tapping the current tab again bumps its value, and the screen pops back to its main page.
     @State private var tabResets: [MusicTab: Int] = [:]
     @State private var showsNowPlaying = false
     @State private var playbackIssue: String?
@@ -90,7 +141,7 @@ private struct MusicTabs: View {
         ZStack {
             ForEach(MusicTab.allCases.filter { visitedTabs.contains($0) }, id: \.self) { tab in
                 screen(for: tab)
-                    .id(tabResets[tab, default: 0])
+                    .environment(\.tabResetToken, tabResets[tab, default: 0])
                     .opacity(selectedTab == tab ? 1 : 0)
                     .allowsHitTesting(selectedTab == tab)
                     .accessibilityHidden(selectedTab != tab)
@@ -239,6 +290,7 @@ private struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .popsToRoot()
         }
     }
 
