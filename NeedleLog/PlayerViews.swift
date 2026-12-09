@@ -172,6 +172,8 @@ struct NowPlayingView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var draggedPosition: TimeInterval?
     @State private var visibleQueueIndex: Int?
+    // Placeholder: hearts last only while this screen is open and don't feed the Favorites folder yet.
+    @State private var favoriteTrackIDs: Set<UUID> = []
 
     var body: some View {
         NavigationStack {
@@ -340,6 +342,29 @@ struct NowPlayingView: View {
         .buttonStyle(.plain)
         .font(.title2)
         .frame(maxWidth: .infinity)
+        .overlay(alignment: .trailing) { favoriteButton }
+    }
+
+    /// Sits at the row's trailing edge so the transport buttons keep their centered positions.
+    private var favoriteButton: some View {
+        let trackID = player.currentTrack?.id
+        let isFavorite = trackID.map { favoriteTrackIDs.contains($0) } ?? false
+
+        return Button {
+            guard let trackID else { return }
+            if isFavorite {
+                favoriteTrackIDs.remove(trackID)
+            } else {
+                favoriteTrackIDs.insert(trackID)
+            }
+        } label: {
+            Image(systemName: isFavorite ? "heart.fill" : "heart")
+                .font(.title2)
+                .foregroundStyle(isFavorite ? Color.pink : Color.secondary)
+                .frame(width: 48, height: 48)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
     }
 }
 
