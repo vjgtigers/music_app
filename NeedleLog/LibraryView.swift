@@ -336,6 +336,39 @@ private struct SongsFolderView: View {
         }
     }
 
+    private func songRow(_ track: Track, queue: [Track], counts: [UUID: Int], isFavorite: Bool) -> some View {
+        let canPlay = track.canPlay(inDriveAccount: drive.account?.id)
+        return HStack(spacing: 4) {
+            Button {
+                player.play(track, in: queue)
+            } label: {
+                SongListLabel(track: track,
+                              detail: canPlay ? countDetail(for: track, counts: counts) : "Sign in to this song’s Google account",
+                              isFavorite: isFavorite)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Plays this song")
+            .contextMenu { AddToPlaylistMenu(library: library, track: track) }
+
+            SongOptionsMenu(library: library, track: track, player: player)
+        }
+        .disabled(!canPlay)
+        .listRowInsets(SongListLabel.rowInsets)
+    }
+
+    /// Splits songs into runs that share an album, keeping their order. Songs without an album form their own runs.
+    private static func albumRuns(_ tracks: [Track]) -> [[Track]] {
+        var runs: [[Track]] = []
+        for track in tracks {
+            if let last = runs.last?.last, SongGroup.Kind.album.name(of: last) == SongGroup.Kind.album.name(of: track) {
+                runs[runs.count - 1].append(track)
+            } else {
+                runs.append([track])
+            }
+        }
+        return runs
+    }
+
     /// Play and Shuffle for an artist's or album's songs, like the ones on a playlist.
     private func groupPlaybackControls(for queue: [Track]) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
@@ -379,24 +412,19 @@ private struct SongsFolderView: View {
                 groupPlaybackControls(for: queue)
                     .listRowSeparator(.hidden)
             }
-            ForEach(tracks) { track in
-                let canPlay = track.canPlay(inDriveAccount: drive.account?.id)
-                HStack(spacing: 4) {
-                    Button {
-                        player.play(track, in: queue)
-                    } label: {
-                        SongListLabel(track: track,
-                                      detail: canPlay ? countDetail(for: track, counts: counts) : "Sign in to this song’s Google account",
-                                      isFavorite: favorites.contains(track.id))
+            if group?.kind == .artist {
+                // An artist's songs, already in album order, under a heading for each album.
+                ForEach(Self.albumRuns(tracks), id: \.first?.id) { albumTracks in
+                    Section(SongGroup.Kind.album.name(of: albumTracks[0]) ?? "Other songs") {
+                        ForEach(albumTracks) { track in
+                            songRow(track, queue: queue, counts: counts, isFavorite: favorites.contains(track.id))
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Plays this song")
-                    .contextMenu { AddToPlaylistMenu(library: library, track: track) }
-
-                    SongOptionsMenu(library: library, track: track, player: player)
                 }
-                .disabled(!canPlay)
-                .listRowInsets(SongListLabel.rowInsets)
+            } else {
+                ForEach(tracks) { track in
+                    songRow(track, queue: queue, counts: counts, isFavorite: favorites.contains(track.id))
+                }
             }
         }
         .listStyle(.plain)
