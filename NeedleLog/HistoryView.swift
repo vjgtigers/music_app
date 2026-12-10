@@ -32,6 +32,14 @@ struct HistoryView: View {
                         LabeledContent("Plays", value: snapshot.plays.filter { $0.secondsListened > 0 }.count.formatted())
                         let seconds = snapshot.plays.reduce(0.0) { $0 + $1.secondsListened }
                         LabeledContent("Time played", value: playbackTime(seconds))
+                        // Sessions count toward the day and week they started in.
+                        let calendar = Calendar.current
+                        let today = snapshot.plays.filter { $0.recordDate.map(calendar.isDateInToday) == true }
+                        LabeledContent("Played today", value: playbackTime(today.reduce(0.0) { $0 + $1.secondsListened }))
+                        let thisWeek = snapshot.plays.filter {
+                            $0.recordDate.map { calendar.isDate($0, equalTo: .now, toGranularity: .weekOfYear) } == true
+                        }
+                        LabeledContent("Played this week", value: playbackTime(thisWeek.reduce(0.0) { $0 + $1.secondsListened }))
                         let skips = snapshot.plays.filter { $0.details?.end?.cause?.isSkip == true }.count
                         LabeledContent("Track skips", value: skips.formatted())
                     }
