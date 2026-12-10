@@ -103,6 +103,11 @@ private struct PlaylistDetailView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Section {
+                            Button("Play Next", systemImage: "text.insert") { player.playAfterCurrent(queue) }
+                            Button("Add to Queue", systemImage: "text.append") { player.addToQueue(queue) }
+                        }
+                        .disabled(queue.isEmpty)
                         Button("Add Songs", systemImage: "plus") { showsAddSongs = true }
                         Button(role: .destructive) {
                             showsDeleteConfirmation = true
