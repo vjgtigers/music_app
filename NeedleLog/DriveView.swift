@@ -204,6 +204,18 @@ private struct DriveFolderView: View {
                     }
                     .disabled(selection.isEmpty)
                 }
+            } else if songs.contains(where: \.canStream) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Play", systemImage: "play.fill") { playFolder(songs, shuffled: false) }
+                        Button("Shuffle", systemImage: "shuffle") { playFolder(songs, shuffled: true) }
+                        Button("Play Next", systemImage: "text.insert") { player.playAfterCurrent(streamableTracks(songs)) }
+                        Button("Add to Queue", systemImage: "text.append") { player.addToQueue(streamableTracks(songs)) }
+                    } label: {
+                        Label("Play folder", systemImage: "play.circle")
+                    }
+                    .menuOrder(.fixed)
+                }
             }
         }
         .task { if files == nil { await load() } }
@@ -312,9 +324,21 @@ private struct DriveFolderView: View {
     }
 
     private func play(_ song: DriveFile, in songs: [DriveFile]) {
-        let tracks = songs.filter(\.canStream).map { track(for: $0) }
+        let tracks = streamableTracks(songs)
         guard let selected = tracks.first(where: { $0.driveSource?.fileID == song.id }) else { return }
         player.play(selected, in: tracks)
+    }
+
+    /// Plays the folder's songs from the first, in order or shuffled.
+    private func playFolder(_ songs: [DriveFile], shuffled: Bool) {
+        let tracks = shuffled ? streamableTracks(songs).shuffled() : streamableTracks(songs)
+        guard let first = tracks.first else { return }
+        player.play(first, in: tracks)
+    }
+
+    /// The songs Drive allows to be played, as tracks.
+    private func streamableTracks(_ songs: [DriveFile]) -> [Track] {
+        songs.filter(\.canStream).map { track(for: $0) }
     }
 
     private func track(for file: DriveFile) -> Track {
