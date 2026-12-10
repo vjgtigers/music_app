@@ -233,8 +233,16 @@ struct SongDetailsView: View {
                     LabeledContent("Last played", value: last.formatted(date: .abbreviated, time: .shortened))
                 }
                 if let rides = RideRecorder.current?.rides, !rides.isEmpty {
-                    let rideCount = rides.filter { !$0.musicTracks(from: plays, through: $0.lastRecordedAt).isEmpty }.count
-                    LabeledContent("Rides it played on", value: rideCount.formatted())
+                    let songRides = rides.filter { !$0.musicTracks(from: plays, through: $0.lastRecordedAt).isEmpty }
+                    if songRides.isEmpty {
+                        LabeledContent("Rides it played on", value: "None")
+                    } else {
+                        NavigationLink {
+                            SongRidesView(rides: songRides, allRides: rides, history: library.snapshot)
+                        } label: {
+                            LabeledContent("Rides it played on", value: songRides.count.formatted())
+                        }
+                    }
                 }
             }
             let recent = plays.compactMap { play in play.recordDate.map { (play, $0) } }

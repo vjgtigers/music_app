@@ -200,6 +200,26 @@ struct RidesView: View {
     }
 }
 
+/// The saved rides a song played on, opened from Song Details.
+struct SongRidesView: View {
+    let rides: [MotorcycleRide]
+    let allRides: [MotorcycleRide]
+    let history: LibrarySnapshot
+
+    var body: some View {
+        List(rides) { ride in
+            NavigationLink {
+                RideDetailView(ride: ride, rides: allRides, history: history)
+            } label: {
+                LabeledContent(ride.name ?? ride.startedAt.formatted(date: .abbreviated, time: .shortened),
+                               value: rideDistance(ride.distance))
+            }
+        }
+        .navigationTitle("Rides")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 /// Saved rides from one calendar month, for the ride list's sections.
 private struct RideMonth: Identifiable {
     let start: Date
