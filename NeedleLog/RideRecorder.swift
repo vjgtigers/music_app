@@ -71,6 +71,14 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         rides = remaining
     }
 
+    /// Names a saved ride, or clears its name when `name` is blank.
+    func rename(_ ride: MotorcycleRide, to name: String) {
+        guard let index = rides.firstIndex(where: { $0.id == ride.id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        rides[index].name = trimmed.isEmpty ? nil : String(trimmed.prefix(80))
+        persist(rides[index])
+    }
+
     /// Deletes one saved ride. The ride being recorded can't be deleted.
     func delete(_ ride: MotorcycleRide) {
         guard ride.id != activeRide?.id, let store else { return }

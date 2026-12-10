@@ -107,7 +107,7 @@ struct HistoryChecks {
         checkRides()
         checkRideAcceleration()
         try checkRideGraphs()
-        checkRideGPX()
+        try checkRideGPX()
         checkRoadComparisons()
         checkRideReplay()
         print("Listening history, Drive range, and ride checks passed.")
@@ -335,7 +335,7 @@ struct HistoryChecks {
         precondition(reloaded == saved && older.altitude == nil, "Save altitude, and still open rides saved without it")
     }
 
-    private static func checkRideGPX() {
+    private static func checkRideGPX() throws {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         var ride = MotorcycleRide(startedAt: start)
         for (seconds, longitude) in [(0.0, 0.0), (1.0, 0.0001), (60.0, 0.0002)] {
@@ -350,6 +350,16 @@ struct HistoryChecks {
         precondition(gpx.contains(#"<trkpt lat="40.0000000" lon="0.0000000"><ele>250.0</ele><time>2023-11-14T22:13:20Z</time></trkpt>"#),
                      "Write each fix's position, elevation when saved, and UTC time")
         precondition(gpx.contains("<name>Errands &amp; coffee</name>"), "Escape the ride's name")
+
+        var named = ride
+        named.name = "Errands & coffee"
+        let saved = try JSONEncoder().encode(named)
+        let reopened = try JSONDecoder().decode(MotorcycleRide.self, from: saved)
+        var fields = try JSONSerialization.jsonObject(with: saved) as? [String: Any] ?? [:]
+        fields.removeValue(forKey: "name")
+        let older = try JSONDecoder().decode(MotorcycleRide.self, from: JSONSerialization.data(withJSONObject: fields))
+        precondition(reopened == named && older.name == nil && older.id == ride.id,
+                     "Save a ride's name, and still open rides saved without one")
     }
 
     private static func checkDriveRanges() {

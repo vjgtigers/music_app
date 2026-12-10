@@ -66,11 +66,14 @@ struct RidesView: View {
                     }
                     ForEach(recorder.rides) { ride in
                         NavigationLink {
-                            RideDetailView(ride: ride, rides: recorder.rides, history: library.snapshot)
+                            RideDetailView(ride: ride, rides: recorder.rides, history: library.snapshot) { name in
+                                recorder.rename(ride, to: name)
+                            }
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(ride.startedAt.formatted(date: .abbreviated, time: .shortened))
-                                Text("\(rideDistance(ride.distance)) · \(playbackTime(ride.elapsed(through: ride.lastRecordedAt)))")
+                                Text(ride.name ?? ride.startedAt.formatted(date: .abbreviated, time: .shortened))
+                                let date = ride.name == nil ? "" : ride.startedAt.formatted(date: .abbreviated, time: .omitted) + " · "
+                                Text(date + "\(rideDistance(ride.distance)) · \(playbackTime(ride.elapsed(through: ride.lastRecordedAt)))")
                                     .font(.subheadline).foregroundStyle(.secondary)
                                 if ride.endedAt == nil { Text("Incomplete").font(.caption).foregroundStyle(.secondary) }
                             }
@@ -115,8 +118,14 @@ private struct RideDetailView: View {
     let rides: [MotorcycleRide]
     let history: LibrarySnapshot
     var isDemo = false
+    /// Saves a new name for the ride; nil where rides can't be renamed, such as the demo.
+    var rename: ((String) -> Void)? = nil
     @AppStorage(MoreRideGraphs.unlockedKey) private var moreGraphsUnlocked = false
     @State private var showsSubscribePrompt = false
+    @State private var showsRename = false
+    @State private var draftName = ""
+    /// The name just saved here, shown until the ride passed in catches up. The outer nil means none was saved.
+    @State private var savedName: String??
 
     var body: some View {
         let music = ride.musicTracks(from: history.plays, through: ride.lastRecordedAt)
@@ -195,8 +204,27 @@ private struct RideDetailView: View {
                 }
             }
         }
-        .navigationTitle(isDemo ? "Demo ride" : ride.startedAt.formatted(date: .abbreviated, time: .omitted))
+        .navigationTitle(isDemo ? "Demo ride" : (name ?? ride.startedAt.formatted(date: .abbreviated, time: .omitted)))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if rename != nil {
+                Button("Rename", systemImage: "pencil") {
+                    draftName = name ?? ""
+                    showsRename = true
+                }
+            }
+        }
+        .alert("Rename Ride", isPresented: $showsRename) {
+            TextField("Ride name", text: $draftName)
+            Button("Save") {
+                rename?(draftName)
+                let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+                savedName = .some(trimmed.isEmpty ? nil : String(trimmed.prefix(80)))
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Leave it blank to show the ride by its date.")
+        }
         // A placeholder until there's a real subscription to offer.
         .alert("Subscribe to Unlock", isPresented: $showsSubscribePrompt) {
             Button("OK", role: .cancel) {}
@@ -204,6 +232,8 @@ private struct RideDetailView: View {
             Text("More graphs, like speed with your songs, lean angle and g-force, come with a Needle Log subscription.")
         }
     }
+
+    private var name: String? { savedName ?? ride.name }
 
     /// A hardest value, with when it happened so it can be found in the replay.
     private func accelerationPeak(_ title: String, _ sample: RideAccelerationSample?) -> some View {
@@ -231,7 +261,7 @@ private struct RideGPXFile: Transferable {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(file.ride.id.uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent(name).appendingPathExtension("gpx")
-            try file.ride.gpx(named: name).write(to: url, options: .atomic)
+            try file.ride.gpx(named: file.ride.name ?? name).write(to: url, options: .atomic)
             return SentTransferredFile(url)
         }
     }

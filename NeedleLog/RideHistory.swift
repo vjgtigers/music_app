@@ -29,6 +29,8 @@ struct MotorcycleRide: Identifiable, Codable, Equatable {
     let id: UUID
     let startedAt: Date
     var endedAt: Date?
+    /// A name given to the ride. Without one, the ride is shown by its date.
+    var name: String? = nil
     private(set) var points: [RidePoint] = []
     private(set) var distance = 0.0
     private(set) var movingTime: TimeInterval = 0
