@@ -90,6 +90,8 @@ final class PlaybackController: ObservableObject {
     private static let gaplessLeadTime: TimeInterval = 15
 
     var hasNext: Bool { queue.indices.contains(queueIndex + 1) }
+    /// True when Next has somewhere to go: the next song, or back to the first while the queue repeats.
+    var canPlayNext: Bool { hasNext || (repeatMode == .all && !queue.isEmpty) }
     /// True when at least two songs follow the current one.
     var canShuffleUpcoming: Bool { queue.count - queueIndex > 2 }
     var currentQueueIndex: Int? { queue.indices.contains(queueIndex) ? queueIndex : nil }
@@ -219,6 +221,7 @@ final class PlaybackController: ObservableObject {
         repeatMode = mode
         UserDefaults.standard.set(mode.rawValue, forKey: Self.repeatModeKey)
         updateRepeatCommand()
+        updateCommandAvailability()
         // As with the sleep timer, a song the queue player has lined up would otherwise play instead of the repeat.
         if mode == .one, !isMidTransition {
             discardGaplessNext()
@@ -265,8 +268,8 @@ final class PlaybackController: ObservableObject {
     }
 
     func playNext(origin: ListeningOrigin = .app) {
-        guard hasNext else { return }
-        start(at: queueIndex + 1, in: queue, fromPlaylist: isPlaylistQueue, cause: .next, origin: origin)
+        guard canPlayNext else { return }
+        start(at: hasNext ? queueIndex + 1 : 0, in: queue, fromPlaylist: isPlaylistQueue, cause: .next, origin: origin)
     }
 
     func playQueuedTrack(at index: Int) {
@@ -1119,7 +1122,7 @@ final class PlaybackController: ObservableObject {
         commandCenter.playCommand.isEnabled = hasTrack && !isPlaying
         commandCenter.pauseCommand.isEnabled = isPlaying
         commandCenter.togglePlayPauseCommand.isEnabled = hasTrack
-        commandCenter.nextTrackCommand.isEnabled = hasNext
+        commandCenter.nextTrackCommand.isEnabled = canPlayNext
         commandCenter.previousTrackCommand.isEnabled = hasTrack
         commandCenter.changePlaybackPositionCommand.isEnabled = audio.currentItem?.status == .readyToPlay && duration > 0
     }

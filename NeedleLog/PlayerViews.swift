@@ -285,8 +285,8 @@ struct PlayerBar: View {
                     Image(systemName: "forward.end.fill")
                         .frame(width: 44, height: 44)
                 }
-                .disabled(!player.hasNext)
-                .opacity(player.hasNext ? 1 : 0.35)
+                .disabled(!player.canPlayNext)
+                .opacity(player.canPlayNext ? 1 : 0.35)
                 .accessibilityLabel("Next track")
             }
             .padding(.horizontal, 14)
@@ -485,8 +485,8 @@ struct NowPlayingView: View {
             Button(action: { player.playNext() }) {
                 Image(systemName: "forward.end.fill").frame(width: 48, height: 48)
             }
-            .disabled(!player.hasNext)
-            .opacity(player.hasNext ? 1 : 0.35)
+            .disabled(!player.canPlayNext)
+            .opacity(player.canPlayNext ? 1 : 0.35)
             .accessibilityLabel("Next track")
         }
         .buttonStyle(.plain)
