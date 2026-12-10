@@ -536,6 +536,41 @@ extension MotorcycleRide {
         return Data(lines.joined(separator: "\n").utf8)
     }
 
+    /// One row per ride, for a spreadsheet: when it was, its name, and its distance, times and speeds.
+    static func summaryCSV(_ rides: [MotorcycleRide]) -> Data {
+        let timestamp = ISO8601DateFormatter()
+        timestamp.formatOptions = [.withInternetDateTime]
+        timestamp.timeZone = TimeZone(secondsFromGMT: 0)
+        func number(_ value: Double?, places: Int) -> String {
+            guard let value, value.isFinite else { return "" }
+            return String(format: "%.\(places)f", locale: Locale(identifier: "en_US_POSIX"), value)
+        }
+        let milesPerMeter = 1 / 1_609.344, mphPerMeterPerSecond = 3_600 / 1_609.344
+        var lines = ["ride_id,name,started_at_utc,ended_at_utc,distance_miles,elapsed_seconds,moving_seconds,"
+                     + "average_moving_mph,top_gps_mph,gps_fixes"]
+        for ride in rides {
+            lines.append([
+                ride.id.uuidString,
+                csvCell(ride.name ?? ""),
+                timestamp.string(from: ride.startedAt),
+                ride.endedAt.map(timestamp.string) ?? "",
+                number(ride.distance * milesPerMeter, places: 2),
+                number(ride.elapsed(through: ride.lastRecordedAt), places: 0),
+                number(ride.movingTime, places: 0),
+                number(ride.averageMovingSpeed.map { $0 * mphPerMeterPerSecond }, places: 1),
+                number(ride.topSpeed.map { $0 * mphPerMeterPerSecond }, places: 1),
+                String(ride.points.count),
+            ].joined(separator: ","))
+        }
+        return Data((lines.joined(separator: "\r\n") + "\r\n").utf8)
+    }
+
+    /// Quotes a text cell, and keeps a name starting with =, +, - or @ from running as a spreadsheet formula.
+    private static func csvCell(_ value: String) -> String {
+        let startsFormula = value.first { !$0.isWhitespace }.map { "=+-@".contains($0) } ?? false
+        return "\"" + (startsFormula ? "'" + value : value).replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+
     private static func xmlEscaped(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")

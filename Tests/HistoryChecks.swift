@@ -115,6 +115,7 @@ struct HistoryChecks {
         checkRideAcceleration()
         try checkRideGraphs()
         try checkRideGPX()
+        checkRideSummaryCSV()
         checkRoadComparisons()
         checkRideReplay()
         print("Listening history, Drive range, and ride checks passed.")
@@ -371,6 +372,24 @@ struct HistoryChecks {
         let reloaded = try JSONDecoder().decode(RidePoint.self, from: JSONEncoder().encode(saved))
         let older = try JSONDecoder().decode(RidePoint.self, from: Data(#"{"time":0,"latitude":1,"longitude":2,"horizontalAccuracy":3,"speed":4}"#.utf8))
         precondition(reloaded == saved && older.altitude == nil, "Save altitude, and still open rides saved without it")
+    }
+
+    private static func checkRideSummaryCSV() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        var ride = MotorcycleRide(startedAt: start)
+        for (seconds, latitude) in [(0.0, 40.0), (10.0, 40.001), (20.0, 40.002)] {
+            ride.append(RidePoint(time: start.addingTimeInterval(seconds), latitude: latitude, longitude: -75,
+                                  horizontalAccuracy: 4, speed: 11, altitude: nil))
+        }
+        ride.endedAt = start.addingTimeInterval(30)
+        ride.name = #"=Quote "run""#
+        let csv = String(decoding: MotorcycleRide.summaryCSV([ride]), as: UTF8.self)
+        let lines = csv.components(separatedBy: "\r\n")
+        precondition(lines.count == 3 && lines[2].isEmpty && lines[0].hasPrefix("ride_id,name,started_at_utc,"),
+                     "Write a header and one row per ride")
+        let expected = ride.id.uuidString
+            + #","'=Quote ""run""",2023-11-14T22:13:20Z,2023-11-14T22:13:50Z,0.14,30,20,24.9,24.6,3"#
+        precondition(lines[1] == expected, "Write a ride's name safely, its times in UTC, and its distance and speeds in miles")
     }
 
     private static func checkRideGPX() throws {

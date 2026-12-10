@@ -110,6 +110,10 @@ struct RidesView: View {
                                 Label("Export all routes (GPX)", systemImage: "square.and.arrow.up.on.square")
                             }
                         }
+                        ShareLink(item: RideSummaryCSVFile(rides: recorder.rides),
+                                  preview: SharePreview("Ride summaries (CSV)", image: Image(systemName: "tablecells"))) {
+                            Label("Export ride summaries (CSV)", systemImage: "tablecells")
+                        }
                     }
                 }
 
@@ -649,6 +653,21 @@ private struct RideGPXFile: Transferable {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent(name).appendingPathExtension("gpx")
             try file.ride.gpx(named: file.ride.name ?? name).write(to: url, options: .atomic)
+            return SentTransferredFile(url)
+        }
+    }
+}
+
+/// Every ride's date, name, distance, times and speeds as a .csv file for a spreadsheet, written when shared.
+private struct RideSummaryCSVFile: Transferable {
+    let rides: [MotorcycleRide]
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .commaSeparatedText) { file in
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent("Needle Log rides.csv")
+            try MotorcycleRide.summaryCSV(file.rides).write(to: url, options: .atomic)
             return SentTransferredFile(url)
         }
     }
