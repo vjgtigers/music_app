@@ -21,6 +21,18 @@ private enum LibraryFolder: String, CaseIterable, Identifiable {
     }
 }
 
+/// How All Songs and Favorites are ordered.
+private enum LibrarySort: String, CaseIterable, Identifiable {
+    case title = "Title"
+    case artist = "Artist"
+    case album = "Album"
+    case recentlyAdded = "Recently Added"
+
+    static let storageKey = "librarySort"
+
+    var id: String { rawValue }
+}
+
 struct LibraryView: View {
     @ObservedObject var library: MusicLibrary
     @ObservedObject var drive: GoogleDriveConnection
@@ -51,6 +63,7 @@ private struct SongsFolderView: View {
     @State private var presentsImporter = false
     @State private var importIssue: String?
     @State private var search = ""
+    @AppStorage(LibrarySort.storageKey) private var sort = LibrarySort.title
 
     private static let rankedFolderLimit = 100
     /// A play counts toward Most Played after this long, or once it reaches the end of the song.
@@ -122,9 +135,39 @@ private struct SongsFolderView: View {
             search.isEmpty || [track.title, track.artist, track.album].compactMap { $0 }
                 .contains { $0.localizedStandardContains(search) }
         }
-        // Recently Played and Most Played keep their ranking, so only the other folders sort by title.
-        guard folder == .allSongs || folder == .favorites else { return matching }
-        return matching.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        // Recently Played and the ranked folders keep their order, so only the other folders can be sorted.
+        guard isSortable else { return matching }
+        let fields: [(Track) -> String?]
+        switch sort {
+        case .title: fields = [{ $0.title }]
+        case .artist: fields = [{ $0.artist }, { $0.album }, { $0.title }]
+        case .album: fields = [{ $0.album }, { $0.title }]
+        case .recentlyAdded:
+            // Imports are added to the end of the library.
+            let added = Dictionary(library.snapshot.tracks.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return matching.sorted { (added[$0.id] ?? 0) > (added[$1.id] ?? 0) }
+        }
+        return matching.sorted { Self.order($0, $1, by: fields) }
+    }
+
+    private var isSortable: Bool { folder == .allSongs || folder == .favorites }
+
+    /// Compares two songs field by field. A song missing a field, such as an artist, goes after those that have it.
+    private static func order(_ first: Track, _ second: Track, by fields: [(Track) -> String?]) -> Bool {
+        for field in fields {
+            switch (field(first), field(second)) {
+            case let (firstValue?, secondValue?):
+                let result = firstValue.localizedStandardCompare(secondValue)
+                if result != .orderedSame { return result == .orderedAscending }
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            case (nil, nil):
+                continue
+            }
+        }
+        return false
     }
 
     /// The counts shown on each row of the ranked folders.
@@ -209,6 +252,19 @@ private struct SongsFolderView: View {
         .navigationTitle(folder.rawValue)
         .searchable(text: $search, prompt: "Songs, artists, albums")
         .toolbar {
+            if isSortable {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort by", selection: $sort) {
+                            ForEach(LibrarySort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Label("Sort", systemImage: "arrow.up.arrow.down")
+                    }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if folder != .allSongs {
                     EmptyView()
