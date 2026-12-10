@@ -8,12 +8,17 @@ import UIKit
 final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     /// The setting that keeps the screen from locking while a ride is recorded.
     static let keepsScreenOnKey = "keepsScreenOnDuringRides"
+    /// The setting that opens Ride Controls when recording starts.
+    static let opensRideControlsKey = "opensRideControlsOnStart"
 
     @Published private(set) var activeRide: MotorcycleRide?
     @Published private(set) var rides: [MotorcycleRide] = []
     @Published private(set) var isStarting = false
     @Published private(set) var locationIssue: String?
     @Published private(set) var storageIssue: String?
+    /// Set when a ride starts with the Ride Controls setting on; the Rides screen opens them and clears it.
+    /// Kept here because a ride can start before that screen exists, such as from a shortcut.
+    @Published var opensRideControls = false
 
     /// The app's recorder, for the Start Ride shortcut, which runs outside the app's views.
     private(set) static weak var current: RideRecorder?
@@ -60,6 +65,7 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
 
     func finish() {
         guard var ride = activeRide else { return }
+        opensRideControls = false
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
         manager.showsBackgroundLocationIndicator = false
@@ -192,6 +198,7 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         }
         lastSave = .now
         activeRide = ride
+        opensRideControls = UserDefaults.standard.bool(forKey: Self.opensRideControlsKey)
         updateScreenLock()
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = true

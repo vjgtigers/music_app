@@ -20,7 +20,7 @@ struct RidesView: View {
     @State private var rideSearch = ""
     @AppStorage(RideRecorder.keepsScreenOnKey) private var keepsScreenOn = false
     @AppStorage(PlaybackController.announcesSongsKey) private var announcesSongs = false
-    @AppStorage("opensRideControlsOnStart") private var opensRideControlsOnStart = false
+    @AppStorage(RideRecorder.opensRideControlsKey) private var opensRideControlsOnStart = false
 
     var body: some View {
         NavigationStack {
@@ -154,8 +154,11 @@ struct RidesView: View {
             .fullScreenCover(isPresented: $showsRideControls) {
                 RideControlsView(player: player, recorder: recorder, library: library)
             }
-            .onChange(of: recorder.activeRide?.id) { old, new in
-                if old == nil, new != nil, opensRideControlsOnStart { showsRideControls = true }
+            // Also checked when the screen first appears, for a ride started before it existed.
+            .onChange(of: recorder.opensRideControls, initial: true) { _, opens in
+                guard opens else { return }
+                recorder.opensRideControls = false
+                if recorder.activeRide != nil { showsRideControls = true }
             }
             // A tap you can feel when recording starts and stops.
             .sensoryFeedback(trigger: recorder.activeRide?.id) { old, new in
