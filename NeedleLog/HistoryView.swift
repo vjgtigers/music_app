@@ -191,6 +191,10 @@ struct SongDetailsView: View {
                 if let last = playedDates.max() {
                     LabeledContent("Last played", value: last.formatted(date: .abbreviated, time: .shortened))
                 }
+                if let rides = RideRecorder.current?.rides, !rides.isEmpty {
+                    let rideCount = rides.filter { !$0.musicTracks(from: plays, through: $0.lastRecordedAt).isEmpty }.count
+                    LabeledContent("Rides it played on", value: rideCount.formatted())
+                }
             }
             ListEndNote("A play counts once the song plays for 30 seconds or reaches its end. "
                         + "A skip is pressing Next before most of the song has played.")
