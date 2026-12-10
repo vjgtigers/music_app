@@ -15,6 +15,7 @@ struct RidesView: View {
     let player: PlaybackController
     @State private var rideToDelete: MotorcycleRide?
     @State private var confirmsFinish = false
+    @AppStorage(RideRecorder.keepsScreenOnKey) private var keepsScreenOn = false
 
     var body: some View {
         NavigationStack {
@@ -58,6 +59,11 @@ struct RidesView: View {
                     if let issue = recorder.storageIssue {
                         Text(issue).foregroundStyle(.orange)
                     }
+                    Toggle(isOn: $keepsScreenOn) {
+                        Text("Keep Screen On While Recording")
+                        Text("For a phone mounted on the bike. Uses more battery.")
+                    }
+                    .onChange(of: keepsScreenOn) { _, _ in recorder.updateScreenLock() }
                 }
 
                 Section("Ride history") {

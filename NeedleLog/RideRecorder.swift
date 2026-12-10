@@ -5,6 +5,9 @@ import UIKit
 // Core Location calls the delegate on the run loop where its manager was created.
 @MainActor
 final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
+    /// The setting that keeps the screen from locking while a ride is recorded.
+    static let keepsScreenOnKey = "keepsScreenOnDuringRides"
+
     @Published private(set) var activeRide: MotorcycleRide?
     @Published private(set) var rides: [MotorcycleRide] = []
     @Published private(set) var isStarting = false
@@ -53,6 +56,12 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         activeRide = nil
         rides.insert(ride, at: 0)
         persist(ride)
+        updateScreenLock()
+    }
+
+    /// Keeps the screen on during a ride when the setting asks for it, and lets it lock again otherwise.
+    func updateScreenLock() {
+        UIApplication.shared.isIdleTimerDisabled = activeRide != nil && UserDefaults.standard.bool(forKey: Self.keepsScreenOnKey)
     }
 
     func cancelStart() { isStarting = false }
@@ -166,6 +175,7 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         }
         lastSave = .now
         activeRide = ride
+        updateScreenLock()
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = true
         manager.startUpdatingLocation()
