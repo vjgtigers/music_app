@@ -210,15 +210,29 @@ final class PlaybackController: ObservableObject {
     /// Steps through repeat off, the whole queue, and the current song.
     func cycleRepeatMode() {
         switch repeatMode {
-        case .off: repeatMode = .all
-        case .all: repeatMode = .one
-        case .one: repeatMode = .off
+        case .off: setRepeatMode(.all)
+        case .all: setRepeatMode(.one)
+        case .one: setRepeatMode(.off)
         }
-        UserDefaults.standard.set(repeatMode.rawValue, forKey: Self.repeatModeKey)
+    }
+
+    func setRepeatMode(_ mode: RepeatMode) {
+        repeatMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: Self.repeatModeKey)
+        updateRepeatCommand()
         // As with the sleep timer, a song the queue player has lined up would otherwise play instead of the repeat.
-        if repeatMode == .one, !isMidTransition {
+        if mode == .one, !isMidTransition {
             discardGaplessNext()
             gaplessAttemptedIndex = nil
+        }
+    }
+
+    /// Shows the repeat setting to Lock Screen and car controls that offer one.
+    private func updateRepeatCommand() {
+        commandCenter.changeRepeatModeCommand.currentRepeatType = switch repeatMode {
+        case .off: .off
+        case .all: .all
+        case .one: .one
         }
     }
 
@@ -1127,6 +1141,20 @@ final class PlaybackController: ObservableObject {
             return .success
         }
         commandTargets.append((seekCommand, target))
+
+        let repeatCommand = commandCenter.changeRepeatModeCommand
+        let repeatTarget = repeatCommand.addTarget { [weak self] event in
+            guard let self, let event = event as? MPChangeRepeatModeCommandEvent else { return .commandFailed }
+            let mode: RepeatMode = switch event.repeatType {
+            case .one: .one
+            case .all: .all
+            default: .off
+            }
+            Task { @MainActor in self.setRepeatMode(mode) }
+            return .success
+        }
+        commandTargets.append((repeatCommand, repeatTarget))
+        updateRepeatCommand()
         updateCommandAvailability()
     }
 
