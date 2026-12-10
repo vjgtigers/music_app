@@ -372,6 +372,14 @@ private struct SongsFolderView: View {
         }
         .disabled(!canPlay)
         .listRowInsets(SongListLabel.rowInsets)
+        .swipeActions(edge: .leading) {
+            Button("Play Next", systemImage: "text.insert") { player.playAfterCurrent([track]) }
+                .tint(.indigo)
+        }
+        .swipeActions(edge: .trailing) {
+            Button("Add to Queue", systemImage: "text.append") { player.addToQueue([track]) }
+                .tint(.teal)
+        }
     }
 
     /// Splits songs into runs that share an album, keeping their order. Songs without an album form their own runs.
