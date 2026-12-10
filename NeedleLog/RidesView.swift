@@ -191,18 +191,25 @@ private struct RideGraphsView: View {
     var body: some View {
         let acceleration = RideAcceleration(ride: ride)
         List {
-            Section {
+            Section("G-force") {
                 if acceleration.samples.isEmpty {
                     Text("Not enough GPS speed readings to graph g-force on this ride.")
                         .foregroundStyle(.secondary)
                 } else {
                     GForceChart(ride: ride, samples: acceleration.samples)
                 }
-            } header: {
-                Text("G-force")
-            } footer: {
-                Text("Above zero is speeding up and below zero is braking. The dashed lines mark 0.3 g. " + rideAccelerationNote)
             }
+
+            // A row in its own section instead of a footer. The space every list keeps clear of the mini-player is
+            // placed between the last section and its footer, which pushed a footer far below the graph.
+            // A spacing of 0 keeps this note right under the graph.
+            Section {
+                Text("Above zero is speeding up and below zero is braking. The dashed lines mark 0.3 g. " + rideAccelerationNote)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+            }
+            .listSectionSpacing(0)
         }
         .navigationTitle(isDemo ? "Demo graphs" : "More graphs")
         .navigationBarTitleDisplayMode(.inline)
