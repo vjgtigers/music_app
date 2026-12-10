@@ -41,23 +41,6 @@ private struct SongGroup: Hashable {
     let name: String
 }
 
-extension ListeningPlay {
-    /// A play counts toward Most Played after this long, or once it reaches the end of the song.
-    static let minimumPlaySeconds: TimeInterval = 30
-    /// Pressing Next counts as a skip only before this fraction of the song has played.
-    static let skipCutoff = 0.85
-
-    var countsAsPlay: Bool { reachedEnd || secondsListened >= Self.minimumPlaySeconds }
-
-    /// Skips are songs ended with Next, from the app or the Lock Screen, before they were mostly over.
-    /// Going back, picking another song, and interruptions are left out because they don't say the song was unwanted.
-    var countsAsSkip: Bool {
-        guard let details, let end = details.end, end.cause == .next else { return false }
-        if let duration = details.duration, duration > 0, end.position >= duration * Self.skipCutoff { return false }
-        return true
-    }
-}
-
 /// How All Songs and Favorites are ordered.
 private enum LibrarySort: String, CaseIterable, Identifiable {
     case title = "Title"

@@ -61,6 +61,13 @@ struct HistoryChecks {
         precondition(library.plays.count == 2 && play.id != skip.id, "Keep each selection or replay separate")
         precondition(skip.snapshot.startedAt == nil && skip.snapshot.secondsListened == 0)
         precondition(skip.snapshot.details?.end?.cause?.isSkip == true, "Log skips during loading")
+        precondition(play.countsAsPlay && !play.countsAsSkip, "A song heard to the end counts as a play")
+        precondition(skip.snapshot.countsAsSkip && !skip.snapshot.countsAsPlay, "Next before most of the song is a skip")
+        var late = ListeningSession(trackID: track.id, duration: 100, position: 85, origin: .app, cause: .selection, at: moment(40))
+        late.observe(85, playing: true, at: moment(40))
+        late.observe(90, playing: true, at: moment(45))
+        late.finish(cause: .next, origin: .app, at: moment(45))
+        precondition(!late.snapshot.countsAsSkip && !late.snapshot.countsAsPlay, "Next near the end isn't a skip")
 
         var jump = ListeningSession(trackID: track.id, duration: 100, position: 0, origin: .app, cause: .replay, at: moment(0))
         jump.observe(2, playing: true, at: moment(2))
