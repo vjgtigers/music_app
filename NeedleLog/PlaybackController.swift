@@ -61,6 +61,8 @@ final class PlaybackController: ObservableObject {
     /// Where the current song starts once its audio is ready, for a song restored from the last session.
     /// While it is set and the audio is loading, `pendingSeek` holds playback back.
     private var startPosition: TimeInterval?
+    /// True while playback is paused by an audio interruption, such as a call, that it may come back from.
+    private var pausedByInterruption = false
 
     private static let silenceTrimsKey = "songSilenceTrims"
 
@@ -357,6 +359,8 @@ final class PlaybackController: ObservableObject {
     }
 
     private func resume(origin: ListeningOrigin) {
+        // Playing again by any means settles an interruption, so its end won't start playback a second time.
+        pausedByInterruption = false
         // A song restored from the last session loads its audio, at the saved spot, the first time it is played.
         if audio.currentItem == nil, currentTrack != nil, !isPlaying, let startPosition {
             start(at: queueIndex, in: queue, fromPlaylist: isPlaylistQueue, cause: .resumedSession, origin: origin,
@@ -496,6 +500,7 @@ final class PlaybackController: ObservableObject {
         listeningSession = nil
         pendingSeek = nil
         startPosition = nil
+        pausedByInterruption = false
         updateBufferingIndicator(waiting: false)
         tagTask?.cancel()
         tagTask = nil
@@ -976,15 +981,32 @@ final class PlaybackController: ObservableObject {
         commandTargets.append((command, target))
     }
 
+    /// Pauses for a call, Siri or an alarm, and plays again once it ends if iOS says playback should continue.
+    /// Nothing restarts if playback wasn't playing beforehand, or if the person played or changed songs meanwhile.
+    private func handleInterruption(_ type: AVAudioSession.InterruptionType, shouldResume: Bool) {
+        switch type {
+        case .began:
+            pausedByInterruption = isPlaying
+            pause(origin: .system, cause: .interrupted)
+        case .ended:
+            let resumes = pausedByInterruption && shouldResume && !isPlaying && audio.currentItem != nil
+            pausedByInterruption = false
+            if resumes { resume(origin: .system) }
+        @unknown default:
+            break
+        }
+    }
+
     private func observeAudioSession() {
         let center = NotificationCenter.default
         notificationTokens.append(center.addObserver(
             forName: AVAudioSession.interruptionNotification, object: audioSession, queue: .main
         ) { [weak self] note in
-            guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else {
-                return
-            }
-            Task { @MainActor [weak self] in self?.pause(origin: .system, cause: .interrupted) }
+            guard let rawType = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+            let rawOptions = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let shouldResume = AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume)
+            Task { @MainActor [weak self] in self?.handleInterruption(type, shouldResume: shouldResume) }
         })
 
         notificationTokens.append(center.addObserver(
