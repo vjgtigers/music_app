@@ -20,6 +20,7 @@ struct RidesView: View {
     @State private var rideSearch = ""
     @AppStorage(RideRecorder.keepsScreenOnKey) private var keepsScreenOn = false
     @AppStorage(PlaybackController.announcesSongsKey) private var announcesSongs = false
+    @AppStorage("opensRideControlsOnStart") private var opensRideControlsOnStart = false
 
     var body: some View {
         NavigationStack {
@@ -76,6 +77,10 @@ struct RidesView: View {
                         Text(issue).foregroundStyle(.orange)
                     }
                     Button("Ride Controls", systemImage: "hand.tap") { showsRideControls = true }
+                    Toggle(isOn: $opensRideControlsOnStart) {
+                        Text("Open Ride Controls When Recording Starts")
+                        Text("Large buttons for gloves, ready as soon as the ride begins.")
+                    }
                     Toggle(isOn: $keepsScreenOn) {
                         Text("Keep Screen On While Recording")
                         Text("For a phone mounted on the bike. Uses more battery.")
@@ -148,6 +153,9 @@ struct RidesView: View {
             .popsToRoot()
             .fullScreenCover(isPresented: $showsRideControls) {
                 RideControlsView(player: player, recorder: recorder, library: library)
+            }
+            .onChange(of: recorder.activeRide?.id) { old, new in
+                if old == nil, new != nil, opensRideControlsOnStart { showsRideControls = true }
             }
             // A tap you can feel when recording starts and stops.
             .sensoryFeedback(trigger: recorder.activeRide?.id) { old, new in
