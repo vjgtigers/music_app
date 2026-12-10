@@ -76,6 +76,12 @@ final class PlaybackController: ObservableObject {
     /// True while playback is paused by an audio interruption, such as a call, that it may come back from.
     private var pausedByInterruption = false
     private var sleepTask: Task<Void, Never>?
+    /// The sleep timer's fade, from 1 down to 0.
+    private var fadeLevel: Float = 1
+    /// Lowered while a song's title is read out.
+    private var duckLevel: Float = 1
+    private let announcer = SongAnnouncer()
+    private var lastAnnouncedTrackID: UUID?
 
     private static let silenceTrimsKey = "songSilenceTrims"
 
@@ -90,6 +96,10 @@ final class PlaybackController: ObservableObject {
     private static let gaplessLeadTime: TimeInterval = 15
     /// How long the timed sleep timer takes to fade the music out before pausing.
     private static let sleepFadeDuration: TimeInterval = 10
+    /// The setting, in Rides, that reads out each new song while a ride records.
+    static let announcesSongsKey = "announcesSongsDuringRides"
+    /// How loud the music stays, as a fraction, while a song's title is read out.
+    private static let announcementMusicLevel: Float = 0.3
 
     var hasNext: Bool { queue.indices.contains(queueIndex + 1) }
     /// True when Next has somewhere to go: the next song, or back to the first while the queue repeats.
@@ -211,7 +221,7 @@ final class PlaybackController: ObservableObject {
             for step in 1...steps {
                 // Cancelling the timer puts the volume back.
                 guard !Task.isCancelled else { return }
-                self?.setVolume(1 - Float(step) / Float(steps))
+                self?.setFadeLevel(1 - Float(step) / Float(steps))
                 try? await Task.sleep(for: .seconds(fade / Double(steps)))
             }
             guard !Task.isCancelled else { return }
@@ -219,10 +229,30 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    /// Sets both players' volume, since either may be the one playing.
-    private func setVolume(_ volume: Float) {
+    private func setFadeLevel(_ level: Float) {
+        fadeLevel = level
+        applyVolume()
+    }
+
+    /// Sets both players' volume, since either may be the one playing, from the sleep fade and any announcement.
+    private func applyVolume() {
+        let volume = fadeLevel * duckLevel
         standardPlayer.volume = volume
         gaplessPlayer.volume = volume
+    }
+
+    /// Reads out a new song's title and artist while a ride records, when that's turned on in Rides, with the
+    /// music lowered so the words can be heard in a helmet.
+    private func announceIfRiding(_ track: Track, cause: ListeningCause) {
+        guard UserDefaults.standard.bool(forKey: Self.announcesSongsKey), RideRecorder.current?.activeRide != nil else { return }
+        // Repeating one song plays it again and again; its title is read out once.
+        guard cause != .autoplay || track.id != lastAnnouncedTrackID else { return }
+        lastAnnouncedTrackID = track.id
+        let text = [track.title, track.artist.map { "by " + $0 }].compactMap { $0 }.joined(separator: " ")
+        announcer.speak(text) { [weak self] speaking in
+            self?.duckLevel = speaking ? Self.announcementMusicLevel : 1
+            self?.applyVolume()
+        }
     }
 
     /// Steps through repeat off, the whole queue, and the current song.
@@ -272,14 +302,14 @@ final class PlaybackController: ObservableObject {
         sleepTask = nil
         sleepTimerEnd = nil
         sleepsAtEndOfSong = false
-        setVolume(1)
+        setFadeLevel(1)
     }
 
     private func sleepTimerEnded() {
         sleepTask = nil
         sleepTimerEnd = nil
         pause(origin: .system)
-        setVolume(1)
+        setFadeLevel(1)
     }
 
     func togglePlayback(origin: ListeningOrigin = .app) {
@@ -538,6 +568,8 @@ final class PlaybackController: ObservableObject {
         listeningSession = ListeningSession(trackID: currentTrack.id, duration: duration, position: position,
                                             origin: origin, cause: cause, at: moment)
         saveProgress()
+        // A song picked or moved to, not a replay or one restored from the last session.
+        if [.selection, .next, .previous, .autoplay].contains(cause) { announceIfRiding(currentTrack, cause: cause) }
     }
 
     private func resume(origin: ListeningOrigin) {
@@ -1358,5 +1390,39 @@ private enum SilenceAnalyzer {
         }
         guard reader.status == .completed, let first, let last else { return nil }
         return (start + Double(first) / sampleRate, start + Double(last) / sampleRate)
+    }
+}
+
+/// Reads short text aloud over the music, and says when it starts and stops so the music can be lowered meanwhile.
+@MainActor
+private final class SongAnnouncer: NSObject, AVSpeechSynthesizerDelegate {
+    private let synthesizer = AVSpeechSynthesizer()
+    private var onSpeakingChanged: ((Bool) -> Void)?
+
+    override init() {
+        super.init()
+        synthesizer.delegate = self
+    }
+
+    func speak(_ text: String, onSpeakingChanged: @escaping (Bool) -> Void) {
+        self.onSpeakingChanged = onSpeakingChanged
+        // A song skipped mid-announcement gives way to the next one.
+        synthesizer.stopSpeaking(at: .immediate)
+        onSpeakingChanged(true)
+        synthesizer.speak(AVSpeechUtterance(string: text))
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.finished() }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.finished() }
+    }
+
+    private func finished() {
+        // A newer announcement that's still to come keeps the music lowered.
+        guard !synthesizer.isSpeaking else { return }
+        onSpeakingChanged?(false)
     }
 }
