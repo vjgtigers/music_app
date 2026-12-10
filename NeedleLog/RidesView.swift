@@ -513,12 +513,19 @@ private struct RideTotalsView: View {
                 LabeledContent("Moving time", value: playbackTime(totals.movingTime))
                 LabeledContent("Average moving speed", value: rideSpeed(totals.averageMovingSpeed))
                 LabeledContent("Top GPS speed", value: rideSpeed(totals.topSpeed))
+                if totals.rideCount > 0 {
+                    LabeledContent("Average ride", value: rideDistance(totals.distance / Double(totals.rideCount)))
+                }
                 if let longest = totals.longestRide {
-                    LabeledContent {
-                        Text(rideDistance(longest.distance))
+                    NavigationLink {
+                        RideDetailView(ride: longest, rides: rides, history: history)
                     } label: {
-                        Text("Longest ride")
-                        Text(longest.name ?? longest.startedAt.formatted(date: .abbreviated, time: .omitted))
+                        LabeledContent {
+                            Text(rideDistance(longest.distance))
+                        } label: {
+                            Text("Longest ride")
+                            Text(longest.name ?? longest.startedAt.formatted(date: .abbreviated, time: .omitted))
+                        }
                     }
                 }
             }
