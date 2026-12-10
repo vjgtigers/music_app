@@ -418,6 +418,9 @@ struct HistoryChecks {
         precondition(ride.spokenMilestone(miles: 1, at: start.addingTimeInterval(130)) == "1 mile in 2 minutes."
                      && ride.spokenMilestone(miles: 10, at: start.addingTimeInterval(7_200)) == "10 miles in 2 hours.",
                      "Say a distance passed and the time it took")
+        ride.endedAt = start.addingTimeInterval(130)
+        precondition(ride.spokenSummary(at: start.addingTimeInterval(9_999)) == "0.1 miles in 2 minutes. Top speed 25 miles per hour.",
+                     "Sum up a finished ride up to when it finished")
     }
 
     private static func checkRideGPX() throws {

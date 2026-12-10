@@ -343,8 +343,12 @@ struct FinishRideIntent: AppIntent {
         guard let recorder = RideRecorder.current, recorder.activeRide != nil else {
             return .result(dialog: "No ride is being recorded.")
         }
+        let finishedID = recorder.activeRide?.id
         recorder.finish()
-        return .result(dialog: "Ride saved.")
+        guard let ride = recorder.rides.first(where: { $0.id == finishedID }) else {
+            return .result(dialog: "Ride saved.")
+        }
+        return .result(dialog: "Ride saved. \(ride.spokenSummary(at: .now))")
     }
 }
 

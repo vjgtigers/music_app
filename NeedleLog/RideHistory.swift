@@ -580,19 +580,25 @@ extension MotorcycleRide {
     /// Sentences for Siri to read aloud about a ride being recorded, such as
     /// "12.3 miles in 1 hour 5 minutes. Top speed 61 miles per hour."
     func spokenStatus(at date: Date) -> String {
-        let miles = distance / 1_609.344
-        var sentences = [miles.formatted(.number.precision(.fractionLength(1))) + " miles in "
-                         + Self.spokenDuration(elapsed(through: date)) + "."]
-        if let topSpeed {
-            sentences.append("Top speed " + (topSpeed * 3_600 / 1_609.344).formatted(.number.precision(.fractionLength(0)))
-                             + " miles per hour.")
-        }
+        var sentences = [spokenSummary(at: date)]
         if let last = points.last {
             // As on the Rides screen, a long silence means the GPS signal is weak or lost.
             let silence = date.timeIntervalSince(last.time)
             if silence > Self.maximumSpeedGap { sentences.append("No GPS fix for " + Self.spokenDuration(silence) + ".") }
         } else {
             sentences.append("Waiting for GPS.")
+        }
+        return sentences.joined(separator: " ")
+    }
+
+    /// The distance, time and top speed in words, such as "12.3 miles in 1 hour 5 minutes. Top speed 61 miles per hour."
+    func spokenSummary(at date: Date) -> String {
+        let miles = distance / 1_609.344
+        var sentences = [miles.formatted(.number.precision(.fractionLength(1))) + " miles in "
+                         + Self.spokenDuration(elapsed(through: date)) + "."]
+        if let topSpeed {
+            sentences.append("Top speed " + (topSpeed * 3_600 / 1_609.344).formatted(.number.precision(.fractionLength(0)))
+                             + " miles per hour.")
         }
         return sentences.joined(separator: " ")
     }
