@@ -371,6 +371,13 @@ struct SongOptionsMenu: View {
                 }
             }
             AddToPlaylistMenu(library: library, track: track)
+            let isFavorite = library.isFavorite(track)
+            Button {
+                library.setFavorite(track, to: !isFavorite)
+            } label: {
+                Label(isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                      systemImage: isFavorite ? "heart.slash" : "heart")
+            }
             Button {
                 showsDetails = true
             } label: {
