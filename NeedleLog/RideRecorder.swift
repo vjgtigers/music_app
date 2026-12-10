@@ -21,6 +21,9 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
     /// Set when a ride starts with the Ride Controls setting on; the Rides screen opens them and clears it.
     /// Kept here because a ride can start before that screen exists, such as from a shortcut.
     @Published var opensRideControls = false
+    /// Counts the Start Ride shortcut's runs. The app shows the Rides tab for each one, so you can see the ride start,
+    /// including a run that launched the app before its tabs existed.
+    @Published private(set) var shortcutStarts = 0
 
     /// The app's recorder, for the Start Ride shortcut, which runs outside the app's views.
     private(set) static weak var current: RideRecorder?
@@ -50,8 +53,14 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         Self.current = self
         if Self.startsWhenCreated {
             Self.startsWhenCreated = false
-            start()
+            startFromShortcut()
         }
+    }
+
+    /// Starts a ride for the Start Ride shortcut and brings up the Rides tab, even when a ride is already going.
+    func startFromShortcut() {
+        shortcutStarts += 1
+        start()
     }
 
     func start() {
@@ -271,7 +280,7 @@ struct StartRideIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         if let recorder = RideRecorder.current {
-            recorder.start()
+            recorder.startFromShortcut()
         } else {
             RideRecorder.startsWhenCreated = true
         }

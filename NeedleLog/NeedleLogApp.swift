@@ -139,6 +139,7 @@ private struct MusicTabs: View {
     @State private var showsNowPlaying = false
     @State private var playbackIssue: String?
     @State private var bottomBarHeight: CGFloat = 0
+    @State private var shownShortcutStarts = 0
 
     var body: some View {
         ZStack {
@@ -175,6 +176,12 @@ private struct MusicTabs: View {
         .onChange(of: showsRidesTab) { _, visible in
             if !visible && selectedTab == .rides { selectedTab = .playlists }
         }
+        // A ride started from Siri or the Shortcuts app opens on the Rides tab, so you can see it's recording.
+        .onReceive(rides.$shortcutStarts) { starts in
+            guard starts > shownShortcutStarts else { return }
+            shownShortcutStarts = starts
+            showRidesPage()
+        }
         .onChange(of: playlistPreloadCount, initial: true) { _, count in
             player.setPlaylistPreloadCount(count)
         }
@@ -203,6 +210,15 @@ private struct MusicTabs: View {
         } message: {
             Text(playbackIssue ?? "")
         }
+    }
+
+    /// Brings up the Rides tab's first page, where the ride being recorded shows, unless the tab is hidden in Settings.
+    private func showRidesPage() {
+        guard showsRidesTab else { return }
+        showsNowPlaying = false
+        visitedTabs.insert(.rides)
+        tabResets[.rides, default: 0] += 1
+        selectedTab = .rides
     }
 
     private func playbackIssueIsPresented(inQueue: Bool) -> Binding<Bool> {
