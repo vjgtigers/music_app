@@ -134,10 +134,10 @@ struct RideGraphsView: View {
             .pickerStyle(.segmented)
             if routeColoring == .speed {
                 RideTrace(points: data.ride.points,
-                          legColors: data.legSpeeds.map { $0.map { routeSpeedColor($0 / data.peakLegSpeed) } })
+                          legColors: data.legSpeeds.map { $0.map { routeSpeedColor($0 / data.speedScaleTop) } })
                     .frame(height: 220)
                 ColorScaleLegend(leading: "0 " + data.unit.speedSymbol, colors: stride(from: 0.0, through: 1, by: 0.25).map(routeSpeedColor),
-                                 trailing: rideSpeed(data.peakLegSpeed, unit))
+                                 trailing: rideSpeed(data.speedScaleTop, unit))
             } else {
                 RideTrace(points: data.ride.points, legColors: data.legAccelerations.map { $0.map(routeAccelerationColor) })
                     .frame(height: 220)
@@ -342,7 +342,9 @@ struct RideGraphData {
     /// For each stretch between neighboring GPS fixes.
     let legSpeeds: [Double?]
     let legAccelerations: [Double?]
-    let peakLegSpeed: Double
+    /// The top of the speed color scale: the ride's top GPS speed, so the legend shows the same top speed as the ride.
+    /// Each stretch averages the speeds at its two ends, so the fastest stretch alone would read a little lower.
+    let speedScaleTop: Double
     let speedBands: [SpeedBand]
     let stops: [DateInterval]
     let acceleration: RideAcceleration
@@ -412,7 +414,7 @@ struct RideGraphData {
             let gap = points[index + 1].time.timeIntervalSince(points[index].time)
             return acceleration.acceleration(at: points[index].time.addingTimeInterval(gap / 2))
         }
-        peakLegSpeed = max(1, legSpeeds.compactMap { $0 }.max() ?? 0)
+        speedScaleTop = max(1, ride.topSpeed ?? 0, legSpeeds.compactMap { $0 }.max() ?? 0)
 
         let bandWidth = Self.speedBandWidth(unit)
         let bandSeconds = ride.secondsAtSpeeds(bandWidth: unit.metersPerSecond(Double(bandWidth)), bandCount: Self.speedBandCount)
@@ -522,9 +524,9 @@ private extension RideGraphData {
     func speedMap(title: String, marksSongs: Bool) -> RouteMapOverlay {
         let markers = marksSongs ? songStarts { _ in .indigo } : []
         return RouteMapOverlay(title: title,
-                               legLevels: legSpeeds.map { $0.map { Self.mapStep($0 / peakLegSpeed) } },
+                               legLevels: legSpeeds.map { $0.map { Self.mapStep($0 / speedScaleTop) } },
                                colors: Self.scaleColors(routeSpeedColor),
-                               legend: .scale(leading: "0 " + unit.speedSymbol, trailing: rideSpeed(peakLegSpeed, unit)),
+                               legend: .scale(leading: "0 " + unit.speedSymbol, trailing: rideSpeed(speedScaleTop, unit)),
                                markers: markers,
                                note: (markers.isEmpty ? "" : "Markers show where each song started. ")
                                    + "Gray parts of the route have no GPS speed.")

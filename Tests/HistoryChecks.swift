@@ -150,6 +150,20 @@ struct HistoryChecks {
                      "Keep missing GPS intervals blank in replay")
         let halfway = interruptedReplay.location(at: 1)
         precondition(halfway?.pointIndex == 0 && halfway?.fraction == 0.5 && halfway?.speed == 10)
+
+        // A long ride's speed chart is thinned, but still reaches the top speed, wherever in the ride it was.
+        var long = MotorcycleRide(startedAt: start)
+        for second in 0..<3_000 {
+            long.append(RidePoint(time: start.addingTimeInterval(Double(second)), latitude: 0, longitude: 0,
+                                  horizontalAccuracy: 3, speed: second == 1_001 ? 30 : 20))
+        }
+        let longRuns = RideReplay(ride: long, history: LibrarySnapshot()).speedRuns
+        let longPoints = longRuns.joined()
+        precondition(longRuns.count == 1 && longPoints.count <= 1_002 && longPoints.count < long.points.count,
+                     "Thin a long ride's speed chart")
+        precondition(longPoints.map(\.speed).max() == long.topSpeed && longPoints.first?.offset == 0
+                     && longPoints.last?.offset == 2_999,
+                     "Keep the top speed and both ends of the ride when thinning the speed chart")
     }
 
     private static func checkRoadComparisons() {

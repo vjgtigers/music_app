@@ -116,6 +116,10 @@ struct RideReplay {
         point.speed.flatMap { (0...MotorcycleRide.maximumSpeed).contains($0) ? $0 : nil }
     }
 
+    /// Long rides are thinned to about this many speed readings, to keep the speed charts quick to draw.
+    private static let chartPointLimit = 1_000
+
+    /// GPS speeds for the speed charts, split where the GPS speed stops for more than 10 seconds.
     private static func chartData(_ ride: MotorcycleRide) -> [[ReplaySpeedPoint]] {
         var runs: [[ReplaySpeedPoint]] = []
         var previous: Date?
@@ -128,11 +132,18 @@ struct RideReplay {
             runs[runs.count - 1].append(ReplaySpeedPoint(offset: point.time.timeIntervalSince(ride.startedAt), speed: speed))
             previous = point.time
         }
-        let step = max(1, ride.points.count / 1000)
+        // Thinning keeps the slowest and fastest reading of each group, so the charts still reach the ride's top
+        // speed. Keeping every so many readings instead could skip it, and the chart then read a little low.
+        let groupSize = 2 * ride.points.count / chartPointLimit
+        guard groupSize > 2 else { return runs }
         return runs.map { run in
-            run.enumerated().compactMap { index, point in
-                index.isMultiple(of: step) || index == run.count - 1 ? point : nil
+            var kept: Set<Int> = [0, run.count - 1]
+            for start in stride(from: 0, to: run.count, by: groupSize) {
+                let group = start..<min(start + groupSize, run.count)
+                if let slowest = group.min(by: { run[$0].speed < run[$1].speed }) { kept.insert(slowest) }
+                if let fastest = group.max(by: { run[$0].speed < run[$1].speed }) { kept.insert(fastest) }
             }
+            return kept.sorted().map { run[$0] }
         }
     }
 }
