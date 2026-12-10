@@ -109,22 +109,27 @@ private struct SongGroupsView: View {
         let songCount: Int
         /// For an album, its artist, or "Various artists" when its songs have more than one.
         let detail: String?
+        /// The song whose artwork stands for the group.
+        let cover: Track
     }
 
     private var entries: [Entry] {
         var counts: [String: Int] = [:]
         var artists: [String: Set<String>] = [:]
+        var covers: [String: Track] = [:]
         for track in library.snapshot.tracks {
             guard let name = kind.name(of: track) else { continue }
             counts[name, default: 0] += 1
+            if covers[name] == nil { covers[name] = track }
             if kind == .album, let artist = SongGroup.Kind.artist.name(of: track) {
                 artists[name, default: []].insert(artist)
             }
         }
-        return counts.map { name, count in
+        return counts.compactMap { name, count in
+            guard let cover = covers[name] else { return nil }
             let albumArtists = artists[name] ?? []
             let detail = albumArtists.count > 1 ? "Various artists" : albumArtists.first
-            return Entry(name: name, songCount: count, detail: detail)
+            return Entry(name: name, songCount: count, detail: detail, cover: cover)
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -134,11 +139,14 @@ private struct SongGroupsView: View {
         let shown = search.isEmpty ? all : all.filter { $0.name.localizedStandardContains(search) }
         List(shown, id: \.name) { entry in
             NavigationLink(value: SongGroup(kind: kind, name: entry.name)) {
-                LabeledContent {
-                    Text(SongCountFooter.text(for: entry.songCount))
-                } label: {
-                    Text(entry.name)
-                    if let detail = entry.detail { Text(detail) }
+                HStack(spacing: SongListLabel.artworkSpacing) {
+                    TrackThumbnail(key: TrackArtworkKey(track: entry.cover))
+                    LabeledContent {
+                        Text(SongCountFooter.text(for: entry.songCount))
+                    } label: {
+                        Text(entry.name)
+                        if let detail = entry.detail { Text(detail) }
+                    }
                 }
             }
         }
