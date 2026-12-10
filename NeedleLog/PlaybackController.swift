@@ -280,7 +280,11 @@ final class PlaybackController: ObservableObject {
         // Repeating one song plays it again and again; its title is read out once.
         guard cause != .autoplay || track.id != lastAnnouncedTrackID else { return }
         lastAnnouncedTrackID = track.id
-        let text = [track.title, track.artist.map { "by " + $0 }].compactMap { $0 }.joined(separator: " ")
+        announce([track.title, track.artist.map { "by " + $0 }].compactMap { $0 }.joined(separator: " "))
+    }
+
+    /// Reads short text aloud, such as a song's title or a ride's distance, with the music lowered meanwhile.
+    func announce(_ text: String) {
         announcer.speak(text) { [weak self] speaking in
             self?.duckLevel = speaking ? Self.announcementMusicLevel : 1
             self?.applyVolume()

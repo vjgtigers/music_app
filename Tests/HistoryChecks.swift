@@ -407,6 +407,9 @@ struct HistoryChecks {
         precondition(ride.spokenStatus(at: start.addingTimeInterval(3_920))
                      == "0.1 miles in 1 hour 5 minutes. Top speed 25 miles per hour. No GPS fix for 1 hour 5 minutes.",
                      "Say hours and minutes, and how long the GPS has been silent")
+        precondition(ride.spokenMilestone(miles: 1, at: start.addingTimeInterval(130)) == "1 mile in 2 minutes."
+                     && ride.spokenMilestone(miles: 10, at: start.addingTimeInterval(7_200)) == "10 miles in 2 hours.",
+                     "Say a distance passed and the time it took")
     }
 
     private static func checkRideGPX() throws {

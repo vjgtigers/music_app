@@ -22,6 +22,7 @@ struct RidesView: View {
     @AppStorage(PlaybackController.announcesSongsKey) private var announcesSongs = false
     @AppStorage(RideRecorder.opensRideControlsKey) private var opensRideControlsOnStart = false
     @AppStorage(RideRecorder.startsMusicKey) private var startsMusic = false
+    @AppStorage(RideRecorder.announcedMilesKey) private var announcedMiles = 0
 
     var body: some View {
         NavigationStack {
@@ -94,6 +95,16 @@ struct RidesView: View {
                     Toggle(isOn: $announcesSongs) {
                         Text("Announce Songs While Recording")
                         Text("Reads out each new song’s title and artist, with the music lowered for a moment.")
+                    }
+                    Picker(selection: $announcedMiles) {
+                        Text("Off").tag(0)
+                        Text("Every Mile").tag(1)
+                        ForEach([5, 10, 25], id: \.self) { miles in
+                            Text("Every \(miles) Miles").tag(miles)
+                        }
+                    } label: {
+                        Text("Announce Distance")
+                        Text("Reads out the distance and time as you pass each step, such as “5 miles in 12 minutes.”")
                     }
                 }
 

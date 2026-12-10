@@ -591,6 +591,11 @@ extension MotorcycleRide {
         return sentences.joined(separator: " ")
     }
 
+    /// What's read out as a ride passes a distance, such as "5 miles in 12 minutes."
+    func spokenMilestone(miles: Int, at date: Date) -> String {
+        "\(miles) \(miles == 1 ? "mile" : "miles") in " + Self.spokenDuration(elapsed(through: date)) + "."
+    }
+
     /// "under a minute", "1 minute", "2 hours 5 minutes".
     private static func spokenDuration(_ seconds: TimeInterval) -> String {
         let minutes = Int(max(0, seconds) / 60)
