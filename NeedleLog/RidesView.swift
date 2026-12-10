@@ -1396,6 +1396,12 @@ private struct RideReplayView: View {
     let timeline: RideReplay
     let isDemo: Bool
     @State private var offset = 0.0
+    @State private var isReplaying = false
+    @State private var replaySpeed = 30.0
+
+    private static let replaySpeeds = [10.0, 30.0, 60.0]
+    /// How often the replay moves forward while playing.
+    private static let replayStepSeconds = 0.1
 
     var body: some View {
         let location = timeline.location(at: offset)
@@ -1410,6 +1416,24 @@ private struct RideReplayView: View {
                         .disabled(timeline.duration <= 0)
                         .accessibilityLabel("Time into the ride")
                         .accessibilityValue(playbackTime(offset))
+                    HStack {
+                        Button {
+                            if !isReplaying && offset >= timeline.duration { offset = 0 }
+                            isReplaying.toggle()
+                        } label: {
+                            Label(isReplaying ? "Pause Replay" : "Play Replay", systemImage: isReplaying ? "pause.fill" : "play.fill")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(timeline.duration <= 0)
+                        Spacer()
+                        Picker("Replay speed", selection: $replaySpeed) {
+                            ForEach(Self.replaySpeeds, id: \.self) { speed in
+                                Text("\(Int(speed))×").tag(speed)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 160)
+                    }
                     LabeledContent("Time into ride", value: playbackTime(offset) + " / " + playbackTime(timeline.duration))
                     LabeledContent("GPS speed", value: rideSpeed(location?.speed))
                     LabeledContent("Acceleration", value: replayAcceleration(timeline.acceleration(at: offset)))
@@ -1449,6 +1473,20 @@ private struct RideReplayView: View {
         }
         .navigationTitle(isDemo ? "Demo replay" : "Ride Replay")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: isReplaying) {
+            // Moves through the ride at the chosen speed until it reaches the end or is paused.
+            guard isReplaying else { return }
+            while isReplaying {
+                do { try await Task.sleep(for: .seconds(Self.replayStepSeconds)) } catch { return }
+                let next = offset + replaySpeed * Self.replayStepSeconds
+                if next >= timeline.duration {
+                    offset = timeline.duration
+                    isReplaying = false
+                } else {
+                    offset = next
+                }
+            }
+        }
     }
 }
 
