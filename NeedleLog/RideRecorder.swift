@@ -303,29 +303,58 @@ struct FinishRideIntent: AppIntent {
     }
 }
 
+/// Siri runs a shortcut only when what's said matches one of its phrases, nearly word for word
+/// unless the build includes flexible-matching assets, so each one lists the likely wordings.
 struct NeedleLogShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: StartRideIntent(),
-            phrases: ["Start a ride in \(.applicationName)", "Start recording a ride with \(.applicationName)"],
+            phrases: [
+                "Start a ride in \(.applicationName)",
+                "Start a ride with \(.applicationName)",
+                "Start my ride in \(.applicationName)",
+                "Start recording a ride with \(.applicationName)",
+                "Record a ride in \(.applicationName)",
+            ],
             shortTitle: "Start Ride",
             systemImageName: "location.fill"
         )
         AppShortcut(
             intent: ShuffleSongsIntent(),
-            phrases: ["Shuffle \(\.$songs) in \(.applicationName)", "Shuffle my \(\.$songs) with \(.applicationName)"],
+            phrases: [
+                "Shuffle \(\.$songs) in \(.applicationName)",
+                "Shuffle \(\.$songs) with \(.applicationName)",
+                "Shuffle my \(\.$songs) in \(.applicationName)",
+                "Shuffle my \(\.$songs) with \(.applicationName)",
+                "Shuffle \(.applicationName)",
+            ],
             shortTitle: "Shuffle Songs",
             systemImageName: "shuffle"
         )
         AppShortcut(
             intent: FavoriteCurrentSongIntent(),
-            phrases: ["Favorite this song in \(.applicationName)", "Add this song to my favorites in \(.applicationName)"],
+            phrases: [
+                "Favorite this song in \(.applicationName)",
+                "Favorite the song in \(.applicationName)",
+                "Favorite song in \(.applicationName)",
+                "Favorite this in \(.applicationName)",
+                "Like this song in \(.applicationName)",
+                "Love this song in \(.applicationName)",
+                "Add this song to favorites in \(.applicationName)",
+                "Add this song to my favorites in \(.applicationName)",
+            ],
             shortTitle: "Favorite Song",
             systemImageName: "heart"
         )
         AppShortcut(
             intent: FinishRideIntent(),
-            phrases: ["Finish my ride in \(.applicationName)", "Stop recording my ride with \(.applicationName)"],
+            phrases: [
+                "Finish my ride in \(.applicationName)",
+                "Finish the ride in \(.applicationName)",
+                "End my ride in \(.applicationName)",
+                "Stop my ride in \(.applicationName)",
+                "Stop recording my ride with \(.applicationName)",
+            ],
             shortTitle: "Finish Ride",
             systemImageName: "flag.checkered"
         )

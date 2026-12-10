@@ -1482,9 +1482,10 @@ enum ShuffledSongs: String, AppEnum {
     case favorites
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Songs"
+    // Siri matches the synonyms too, so "Shuffle songs" or "Shuffle my favorite songs" works.
     static let caseDisplayRepresentations: [ShuffledSongs: DisplayRepresentation] = [
-        .allSongs: "All Songs",
-        .favorites: "Favorites",
+        .allSongs: DisplayRepresentation(title: "All Songs", synonyms: ["Songs", "All My Songs", "My Songs", "Music", "My Music", "Everything"]),
+        .favorites: DisplayRepresentation(title: "Favorites", synonyms: ["Favorite Songs", "My Favorite Songs", "Favourites", "Liked Songs"]),
     ]
 }
 
