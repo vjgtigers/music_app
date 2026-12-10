@@ -16,6 +16,7 @@ struct RidesView: View {
     let player: PlaybackController
     @State private var rideToDelete: MotorcycleRide?
     @State private var confirmsFinish = false
+    @State private var showsRideControls = false
     @AppStorage(RideRecorder.keepsScreenOnKey) private var keepsScreenOn = false
 
     var body: some View {
@@ -72,6 +73,7 @@ struct RidesView: View {
                     if let issue = recorder.storageIssue {
                         Text(issue).foregroundStyle(.orange)
                     }
+                    Button("Ride Controls", systemImage: "hand.tap") { showsRideControls = true }
                     Toggle(isOn: $keepsScreenOn) {
                         Text("Keep Screen On While Recording")
                         Text("For a phone mounted on the bike. Uses more battery.")
@@ -126,6 +128,9 @@ struct RidesView: View {
             }
             .navigationTitle("Rides")
             .popsToRoot()
+            .fullScreenCover(isPresented: $showsRideControls) {
+                RideControlsView(player: player, recorder: recorder)
+            }
             // A tap you can feel when recording starts and stops.
             .sensoryFeedback(trigger: recorder.activeRide?.id) { old, new in
                 switch (old, new) {
@@ -1410,6 +1415,83 @@ private struct RoadComparisonView: View {
         }
         let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
         if !Task.isCancelled { comparison = result }
+    }
+}
+
+/// Very large playback buttons and the ride's speed, for a phone on the bike's mount and gloved hands.
+private struct RideControlsView: View {
+    @ObservedObject var player: PlaybackController
+    @ObservedObject var recorder: RideRecorder
+    @Environment(\.dismiss) private var dismiss
+    /// Goes up with each press, for a tap you can feel through gloves.
+    @State private var presses = 0
+
+    var body: some View {
+        VStack(spacing: 20) {
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .font(.title3.weight(.semibold))
+            }
+
+            if let ride = recorder.activeRide {
+                VStack(spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(ride.points.last?.usableSpeed.map { Int(($0 * 3_600 / 1_609.344).rounded()).formatted() } ?? "–")
+                            .font(.system(size: 88, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                        Text("mph").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    Text("\(rideDistance(ride.distance)) · \(playbackTime(ride.movingTime)) moving")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Text("Not recording a ride").font(.title3).foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+            VStack(spacing: 6) {
+                Text(player.currentTrack?.title ?? "Nothing playing")
+                    .font(.title.weight(.bold))
+                    .lineLimit(2)
+                if let artist = player.currentTrack?.artist {
+                    Text(artist).font(.title3).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .multilineTextAlignment(.center)
+            Spacer(minLength: 0)
+
+            HStack(spacing: 14) {
+                let hasTrack = player.currentTrack != nil
+                controlButton("backward.end.fill", label: "Previous track", isEnabled: hasTrack) { player.playPrevious() }
+                controlButton(player.isPlaying ? "pause.fill" : "play.fill", label: player.isPlaying ? "Pause" : "Play",
+                              isEnabled: hasTrack) { player.togglePlayback() }
+                controlButton("forward.end.fill", label: "Next track", isEnabled: player.canPlayNext) { player.playNext() }
+            }
+            .frame(height: 160)
+        }
+        .padding()
+        .sensoryFeedback(.impact(weight: .medium), trigger: presses)
+    }
+
+    private func controlButton(_ symbol: String, label: String, isEnabled: Bool,
+                               action: @escaping () -> Void) -> some View {
+        Button {
+            presses += 1
+            action()
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 44, weight: .bold))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.secondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 24))
+                .contentShape(RoundedRectangle(cornerRadius: 24))
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.35)
+        .accessibilityLabel(label)
     }
 }
 
