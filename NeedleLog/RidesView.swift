@@ -80,36 +80,10 @@ struct RidesView: View {
                         Text(issue).foregroundStyle(.orange)
                     }
                     Button("Ride Controls", systemImage: "hand.tap") { showsRideControls = true }
-                    Toggle(isOn: $opensRideControlsOnStart) {
-                        Text("Open Ride Controls When Recording Starts")
-                        Text("Large buttons for gloves, ready as soon as the ride begins.")
-                    }
-                    Toggle(isOn: $keepsScreenOn) {
-                        Text("Keep Screen On While Recording")
-                        Text("For a phone mounted on the bike. Uses more battery.")
-                    }
-                    .onChange(of: keepsScreenOn) { _, _ in recorder.updateScreenLock() }
-                    Toggle(isOn: $startsMusic) {
-                        Text("Play Music When Recording Starts")
-                        Text("Carries on with what was paused, or shuffles your library.")
-                    }
-                    Toggle(isOn: $pausesMusic) {
-                        Text("Pause Music When Recording Finishes")
-                        Text("Pauses once the ride is saved, however it finished.")
-                    }
-                    Toggle(isOn: $announcesSongs) {
-                        Text("Announce Songs While Recording")
-                        Text("Reads out each new song’s title and artist, with the music lowered for a moment.")
-                    }
-                    Picker(selection: $announcedMiles) {
-                        Text("Off").tag(0)
-                        Text("Every Mile").tag(1)
-                        ForEach([5, 10, 25], id: \.self) { miles in
-                            Text("Every \(miles) Miles").tag(miles)
-                        }
+                    NavigationLink {
+                        recordingOptions
                     } label: {
-                        Text("Announce Distance")
-                        Text("Reads out the distance and time as you pass each step, such as “5 miles in 12 minutes.”")
+                        Label("Recording Options", systemImage: "slider.horizontal.3")
                     }
                 }
 
@@ -212,6 +186,49 @@ struct RidesView: View {
                      + "will be deleted. Your songs and listening history stay. This can’t be undone.")
             }
         }
+    }
+
+    /// What happens while a ride records, kept off the main Rides page so saved rides stay near the top.
+    private var recordingOptions: some View {
+        Form {
+            Section("While riding") {
+                Toggle(isOn: $opensRideControlsOnStart) {
+                    Text("Open Ride Controls When Recording Starts")
+                    Text("Large buttons for gloves, ready as soon as the ride begins.")
+                }
+                Toggle(isOn: $keepsScreenOn) {
+                    Text("Keep Screen On While Recording")
+                    Text("For a phone mounted on the bike. Uses more battery.")
+                }
+                .onChange(of: keepsScreenOn) { _, _ in recorder.updateScreenLock() }
+            }
+            Section("Music and voice") {
+                Toggle(isOn: $startsMusic) {
+                    Text("Play Music When Recording Starts")
+                    Text("Carries on with what was paused, or shuffles your library.")
+                }
+                Toggle(isOn: $pausesMusic) {
+                    Text("Pause Music When Recording Finishes")
+                    Text("Pauses once the ride is saved, however it finished.")
+                }
+                Toggle(isOn: $announcesSongs) {
+                    Text("Announce Songs While Recording")
+                    Text("Reads out each new song’s title and artist, with the music lowered for a moment.")
+                }
+                Picker(selection: $announcedMiles) {
+                    Text("Off").tag(0)
+                    Text("Every Mile").tag(1)
+                    ForEach([5, 10, 25], id: \.self) { miles in
+                        Text("Every \(miles) Miles").tag(miles)
+                    }
+                } label: {
+                    Text("Announce Distance")
+                    Text("Reads out the distance and time as you pass each step, such as “5 miles in 12 minutes.”")
+                }
+            }
+        }
+        .navigationTitle("Recording Options")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     /// Plays songs from a ride page or Ride Totals, in the order given.
