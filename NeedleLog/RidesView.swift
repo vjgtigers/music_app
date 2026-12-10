@@ -83,6 +83,7 @@ private struct RideDetailView: View {
     var body: some View {
         let music = ride.musicTracks(from: history.plays, through: ride.lastRecordedAt)
         let tracks = Dictionary(uniqueKeysWithValues: history.tracks.map { ($0.id, $0) })
+        let acceleration = RideAcceleration(ride: ride).summary()
         List {
             Section {
                 NavigationLink {
@@ -105,6 +106,21 @@ private struct RideDetailView: View {
                 LabeledContent("GPS fixes", value: ride.points.count.formatted())
                 if ride.endedAt == nil { Text("Incomplete · through last GPS fix").foregroundStyle(.secondary) }
             }
+            Section {
+                if acceleration.readingCount == 0 {
+                    Text("Not enough GPS speed readings to measure acceleration on this ride.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    accelerationPeak("Hardest braking", acceleration.hardestBraking)
+                    accelerationPeak("Hardest acceleration", acceleration.hardestAcceleration)
+                    LabeledContent("Hard braking", value: rideTimes(acceleration.hardBrakingCount))
+                    LabeledContent("Hard acceleration", value: rideTimes(acceleration.hardAccelerationCount))
+                }
+            } header: {
+                Text("Acceleration and braking")
+            } footer: {
+                Text(rideAccelerationNote)
+            }
             Section("Music during the ride") {
                 let total = music.reduce(0.0) { $0 + $1.seconds }
                 LabeledContent("Time played", value: playbackTime(total))
@@ -125,6 +141,18 @@ private struct RideDetailView: View {
         .navigationTitle(isDemo ? "Demo ride" : ride.startedAt.formatted(date: .abbreviated, time: .omitted))
         .navigationBarTitleDisplayMode(.inline)
     }
+
+    /// A hardest value, with when it happened so it can be found in the replay.
+    private func accelerationPeak(_ title: String, _ sample: RideAccelerationSample?) -> some View {
+        LabeledContent {
+            Text(sample.map { rideAcceleration($0.acceleration) } ?? "None")
+        } label: {
+            Text(title)
+            if let sample {
+                Text("\(playbackTime(sample.time.timeIntervalSince(ride.startedAt))) into the ride")
+            }
+        }
+    }
 }
 
 private struct RideSongView: View {
@@ -138,6 +166,9 @@ private struct RideSongView: View {
     var body: some View {
         let windows = song.windows
         let comparison = ride.compareSpeed(during: windows)
+        let acceleration = RideAcceleration(ride: ride)
+        let duringSong = acceleration.summary { sample in windows.contains { $0.contains(sample.time) } }
+        let restOfRide = acceleration.summary { sample in !windows.contains { $0.contains(sample.time) } }
         List {
             Section {
                 NavigationLink {
@@ -169,6 +200,26 @@ private struct RideSongView: View {
                 LabeledContent("Moving GPS time elsewhere", value: rideSeconds(comparison.movingSecondsElsewhere))
                 Text("Roads and traffic can explain speed differences on the same ride.")
                     .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section("Braking") {
+                LabeledContent("Hardest during this song", value: rideAccelerationPeak(duringSong.hardestBraking, of: duringSong))
+                LabeledContent("Hardest in rest of the ride", value: rideAccelerationPeak(restOfRide.hardestBraking, of: restOfRide))
+                LabeledContent("Hard braking during this song",
+                               value: duringSong.readingCount == 0 ? "Unavailable" : rideTimes(duringSong.hardBrakingCount))
+            }
+
+            Section {
+                LabeledContent("Hardest during this song",
+                               value: rideAccelerationPeak(duringSong.hardestAcceleration, of: duringSong))
+                LabeledContent("Hardest in rest of the ride",
+                               value: rideAccelerationPeak(restOfRide.hardestAcceleration, of: restOfRide))
+                LabeledContent("Hard acceleration during this song",
+                               value: duringSong.readingCount == 0 ? "Unavailable" : rideTimes(duringSong.hardAccelerationCount))
+            } header: {
+                Text("Acceleration")
+            } footer: {
+                Text(rideAccelerationNote)
             }
 
             Section("Playback windows") {
@@ -320,6 +371,7 @@ private struct RideReplayView: View {
                         .accessibilityValue(playbackTime(offset))
                     LabeledContent("Time into ride", value: playbackTime(offset) + " / " + playbackTime(timeline.duration))
                     LabeledContent("GPS speed", value: rideSpeed(location?.speed))
+                    LabeledContent("Acceleration", value: replayAcceleration(timeline.acceleration(at: offset)))
                     if let song {
                         LabeledContent("Playing", value: timeline.tracks[song.trackID]?.title ?? "Unknown track")
                         LabeledContent("Position in song", value: playbackTime(song.position))
@@ -403,6 +455,34 @@ private func rideDistance(_ meters: Double) -> String {
 private func rideSpeed(_ metersPerSecond: Double?) -> String {
     guard let metersPerSecond else { return "Unavailable" }
     return (metersPerSecond * 3_600 / 1_609.344).formatted(.number.precision(.fractionLength(1))) + " mph"
+}
+
+private let rideAccelerationNote = "Worked out from GPS speed changes over about 3 seconds, so short, sharp stops read "
+    + "lower than they felt. Hard means 0.3 g or more."
+
+/// Acceleration or braking as a positive number of g.
+private func rideAcceleration(_ metersPerSecondSquared: Double) -> String {
+    (abs(metersPerSecondSquared) / RideAcceleration.gravity).formatted(.number.precision(.fractionLength(2))) + " g"
+}
+
+/// A hardest value from `summary`, telling no GPS speed data apart from none of that kind.
+private func rideAccelerationPeak(_ sample: RideAccelerationSample?, of summary: RideAccelerationSummary) -> String {
+    guard summary.readingCount > 0 else { return "Unavailable" }
+    return sample.map { rideAcceleration($0.acceleration) } ?? "None"
+}
+
+private func replayAcceleration(_ metersPerSecondSquared: Double?) -> String {
+    guard let metersPerSecondSquared else { return "Unavailable" }
+    if abs(metersPerSecondSquared) < 0.02 * RideAcceleration.gravity { return "Steady" }
+    return (metersPerSecondSquared < 0 ? "Braking " : "Speeding up ") + rideAcceleration(metersPerSecondSquared)
+}
+
+private func rideTimes(_ count: Int) -> String {
+    switch count {
+    case 0: "None"
+    case 1: "Once"
+    default: "\(count.formatted()) times"
+    }
 }
 
 private func signedRideSpeed(_ speed: Double?) -> String {

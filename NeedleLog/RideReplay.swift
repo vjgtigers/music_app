@@ -30,6 +30,7 @@ struct RideReplay {
     let actions: [ReplayAction]
     let speedRuns: [[ReplaySpeedPoint]]
     private let songs: [(trackID: UUID, segment: ListenedSegment)]
+    private let accelerations: RideAcceleration
 
     init(ride: MotorcycleRide, history: LibrarySnapshot) {
         self.ride = ride
@@ -50,9 +51,15 @@ struct RideReplay {
         songs = windows.sorted { $0.segment.startedAt < $1.segment.startedAt }
         actions = cues.sorted { $0.offset < $1.offset }
         speedRuns = Self.chartData(ride)
+        accelerations = RideAcceleration(ride: ride)
     }
 
     var duration: TimeInterval { ride.elapsed(through: ride.lastRecordedAt) }
+
+    /// Acceleration from GPS speed changes around `offset`; negative is braking.
+    func acceleration(at offset: TimeInterval) -> Double? {
+        accelerations.acceleration(at: ride.startedAt.addingTimeInterval(offset))
+    }
 
     func location(at offset: TimeInterval) -> ReplayRoutePosition? {
         let time = ride.startedAt.addingTimeInterval(offset)

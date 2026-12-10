@@ -102,6 +102,120 @@ struct RideSpeedComparison {
     let averageElsewhere: Double?
 }
 
+/// A change in speed between two GPS fixes. Positive values are speeding up; negative values are braking.
+struct RideAccelerationSample {
+    /// From the earlier fix to the later one.
+    let interval: DateInterval
+    /// In meters per second squared.
+    let acceleration: Double
+
+    /// The middle of the interval, where the value is placed in time.
+    var time: Date { interval.start.addingTimeInterval(interval.duration / 2) }
+}
+
+struct RideAccelerationSummary {
+    /// How many values were measured; zero means there wasn't enough GPS speed data.
+    let readingCount: Int
+    let hardestBraking: RideAccelerationSample?
+    let hardestAcceleration: RideAccelerationSample?
+    let hardBrakingCount: Int
+    let hardAccelerationCount: Int
+}
+
+/// Acceleration and braking worked out from the GPS speed saved with each fix. It needs no other sensors, so it
+/// also covers rides recorded before it existed.
+///
+/// GPS gives about one speed a second, and subtracting two speeds adds their errors together, so each value is
+/// measured across at least `window` seconds. That keeps the values steady, but a short, sharp stop reads lower
+/// than its peak.
+struct RideAcceleration {
+    static let gravity = 9.80665
+    /// The shortest span each value is measured across.
+    static let window: TimeInterval = 3
+    /// Speeds further apart than this aren't compared, so a gap in GPS speed starts a new stretch.
+    static let maximumFixSpacing: TimeInterval = 3
+    /// Speeding up or braking at least this hard, about 6.6 mph each second, counts as hard.
+    static let hardThreshold = 0.3 * gravity
+    /// Averaged over three seconds, a motorcycle doesn't brake or speed up harder than this, so larger values
+    /// come from GPS speed errors and are left out.
+    static let plausibleLimit = 1.2 * gravity
+
+    /// In time order.
+    let samples: [RideAccelerationSample]
+
+    init(ride: MotorcycleRide) {
+        // Group the fixes with usable speeds into stretches without gaps.
+        var stretches: [[(time: Date, speed: Double)]] = []
+        var previousTime: Date?
+        for point in ride.points {
+            guard let speed = point.speed, (0...MotorcycleRide.maximumSpeed).contains(speed) else { continue }
+            if previousTime.map({ point.time.timeIntervalSince($0) > Self.maximumFixSpacing }) ?? true {
+                stretches.append([])
+            }
+            stretches[stretches.count - 1].append((point.time, speed))
+            previousTime = point.time
+        }
+
+        // Compare each speed with the first one at least `window` seconds later in the same stretch.
+        var samples: [RideAccelerationSample] = []
+        for stretch in stretches {
+            var later = 0
+            for (index, start) in stretch.enumerated() {
+                later = max(later, index + 1)
+                while later < stretch.count, stretch[later].time.timeIntervalSince(start.time) < Self.window { later += 1 }
+                guard later < stretch.count else { break }
+                let end = stretch[later]
+                let acceleration = (end.speed - start.speed) / end.time.timeIntervalSince(start.time)
+                guard abs(acceleration) <= Self.plausibleLimit else { continue }
+                samples.append(RideAccelerationSample(interval: DateInterval(start: start.time, end: end.time),
+                                                      acceleration: acceleration))
+            }
+        }
+        self.samples = samples
+    }
+
+    /// The hardest braking and acceleration among the values `includes` accepts, and how many times each was hard.
+    func summary(where includes: (RideAccelerationSample) -> Bool = { _ in true }) -> RideAccelerationSummary {
+        var readingCount = 0
+        var hardestBraking: RideAccelerationSample?
+        var hardestAcceleration: RideAccelerationSample?
+        var brakingCount = 0
+        var accelerationCount = 0
+        var previous: RideAccelerationSample?
+        for sample in samples where includes(sample) {
+            readingCount += 1
+            if sample.acceleration < min(0, hardestBraking?.acceleration ?? 0) { hardestBraking = sample }
+            if sample.acceleration > max(0, hardestAcceleration?.acceleration ?? 0) { hardestAcceleration = sample }
+
+            // Overlapping values come from the same stretch of riding, so one hard stop or pull away counts once.
+            let continues = previous.map { sample.interval.start <= $0.interval.end } ?? false
+            let wasBraking = continues && (previous?.acceleration ?? 0) <= -Self.hardThreshold
+            let wasAccelerating = continues && (previous?.acceleration ?? 0) >= Self.hardThreshold
+            if sample.acceleration <= -Self.hardThreshold && !wasBraking { brakingCount += 1 }
+            if sample.acceleration >= Self.hardThreshold && !wasAccelerating { accelerationCount += 1 }
+            previous = sample
+        }
+        return RideAccelerationSummary(readingCount: readingCount, hardestBraking: hardestBraking,
+                                       hardestAcceleration: hardestAcceleration,
+                                       hardBrakingCount: brakingCount, hardAccelerationCount: accelerationCount)
+    }
+
+    /// The value measured around `time`, or nil when no GPS speeds span it.
+    func acceleration(at time: Date) -> Double? {
+        var lower = 0
+        var upper = samples.count
+        while lower < upper {
+            let index = lower + (upper - lower) / 2
+            if samples[index].time < time { lower = index + 1 } else { upper = index }
+        }
+        // The values centered just before and just after `time`; use the closer one that spans it.
+        return [lower - 1, lower]
+            .filter { samples.indices.contains($0) && samples[$0].interval.contains(time) }
+            .min { abs(samples[$0].time.timeIntervalSince(time)) < abs(samples[$1].time.timeIntervalSince(time)) }
+            .map { samples[$0].acceleration }
+    }
+}
+
 extension MotorcycleRide {
     func musicPlays(from plays: [ListeningPlay], through date: Date) -> [RideMusicPlay] {
         let end = endedAt ?? date

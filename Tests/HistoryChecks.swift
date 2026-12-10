@@ -105,6 +105,7 @@ struct HistoryChecks {
 
         checkDriveRanges()
         checkRides()
+        checkRideAcceleration()
         checkRoadComparisons()
         checkRideReplay()
         print("Listening history, Drive range, and ride checks passed.")
@@ -216,6 +217,57 @@ struct HistoryChecks {
         precondition(comparison.routeSections[0].startFraction == 0.5 && comparison.routeSections[1].endFraction == 0.5)
         precondition(comparison.averageDuringSong == 15 && comparison.averageElsewhere == 13,
                      "Time-weight speeds over the matching route and its complement")
+    }
+
+    private static func checkRideAcceleration() {
+        let origin = Date(timeIntervalSince1970: 0)
+        func time(_ seconds: TimeInterval) -> Date { origin.addingTimeInterval(seconds) }
+        /// A ride along the equator with one fix at each listed second, placed to match its speeds.
+        func ride(_ fixes: [(seconds: TimeInterval, speed: Double)]) -> MotorcycleRide {
+            var result = MotorcycleRide(startedAt: time(0))
+            var meters = 0.0
+            for (index, fix) in fixes.enumerated() {
+                if index > 0 {
+                    let previous = fixes[index - 1]
+                    meters += (fix.seconds - previous.seconds) * (fix.speed + previous.speed) / 2
+                }
+                precondition(result.append(RidePoint(time: time(fix.seconds), latitude: 0, longitude: meters / 111_194.93,
+                                                     horizontalAccuracy: 4, speed: fix.speed)))
+            }
+            return result
+        }
+        func near(_ value: Double?, _ expected: Double) -> Bool { value.map { abs($0 - expected) < 0.000001 } ?? false }
+
+        // Cruise, brake at 4 m/s², cruise, speed up at 2 m/s², a 5 s gap in GPS, then a 6 m/s² stop.
+        let speeds: [(TimeInterval, Double)] = [
+            (0, 20), (1, 20), (2, 20), (3, 20), (4, 20), (5, 16), (6, 12), (7, 8), (8, 4), (9, 4), (10, 4), (11, 4),
+            (12, 4), (13, 6), (14, 8), (15, 10), (16, 12),
+            (21, 30), (22, 30), (23, 30), (24, 30), (25, 24), (26, 18), (27, 12), (28, 12), (29, 12)
+        ]
+        let acceleration = RideAcceleration(ride: ride(speeds))
+        let whole = acceleration.summary()
+        precondition(near(whole.hardestBraking?.acceleration, -6) && whole.hardestBraking?.time == time(25.5),
+                     "Find the hardest braking and when it happened")
+        precondition(near(whole.hardestAcceleration?.acceleration, 2),
+                     "Measure across at least 3 seconds and never across a gap in GPS speed")
+        precondition(whole.hardBrakingCount == 2 && whole.hardAccelerationCount == 0,
+                     "Count each hard stop once and leave out gentler speed changes")
+
+        let song = [DateInterval(start: time(5), end: time(7))]
+        let duringSong = acceleration.summary { sample in song.contains { $0.contains(sample.time) } }
+        let restOfRide = acceleration.summary { sample in !song.contains { $0.contains(sample.time) } }
+        precondition(near(duringSong.hardestBraking?.acceleration, -4) && duringSong.hardBrakingCount == 1,
+                     "Measure braking centered inside the song's windows")
+        precondition(near(restOfRide.hardestBraking?.acceleration, -6) && restOfRide.hardBrakingCount == 1,
+                     "Measure braking outside the song's windows separately")
+        precondition(near(acceleration.acceleration(at: time(5.5)), -4) && acceleration.acceleration(at: time(19)) == nil,
+                     "Look up the value around a moment, and none inside a GPS gap")
+
+        let glitch = RideAcceleration(ride: ride([(0, 40), (1, 40), (2, 40), (3, 40), (4, 0), (5, 0), (6, 0)]))
+        precondition(glitch.samples.count == 1 && glitch.summary().hardestBraking == nil,
+                     "Leave out speed changes faster than a motorcycle can brake")
+        precondition(RideAcceleration(ride: ride([(0, 10), (1, 10)])).summary().readingCount == 0,
+                     "Report no readings when the speeds don't span 3 seconds")
     }
 
     private static func checkDriveRanges() {
