@@ -330,7 +330,10 @@ struct RideDetailView: View {
                 LabeledContent("Distance", value: rideDistance(ride.distance))
                 LabeledContent("Elapsed time", value: playbackTime(ride.elapsed(through: ride.lastRecordedAt)))
                 LabeledContent("Moving time", value: playbackTime(ride.movingTime))
+                let stopped = ride.elapsed(through: ride.lastRecordedAt) - ride.movingTime
+                if stopped >= 60 { LabeledContent("Stopped", value: playbackTime(stopped)) }
                 LabeledContent("Average moving speed", value: rideSpeed(ride.averageMovingSpeed))
+                if let climb = ride.climb() { LabeledContent("Climbed", value: rideFeet(climb * 3.28084)) }
                 LabeledContent {
                     Text(rideSpeed(ride.topSpeed))
                 } label: {
