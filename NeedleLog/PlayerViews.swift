@@ -344,6 +344,9 @@ struct NowPlayingView: View {
             }
             .navigationTitle("Queue")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    repeatButton
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     ClearUpNextMenu(hasNext: player.hasNext, player: player)
                         .equatable()
@@ -436,6 +439,26 @@ struct NowPlayingView: View {
             .font(.footnote.monospacedDigit())
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
+        }
+    }
+
+    /// Steps through repeat off, the whole queue, and the current song.
+    private var repeatButton: some View {
+        Button {
+            player.cycleRepeatMode()
+        } label: {
+            Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
+                .foregroundStyle(player.repeatMode == .off ? Color.secondary : Color.accentColor)
+        }
+        .accessibilityLabel("Repeat")
+        .accessibilityValue(repeatDescription)
+    }
+
+    private var repeatDescription: String {
+        switch player.repeatMode {
+        case .off: "Off"
+        case .all: "Queue"
+        case .one: "Current song"
         }
     }
 

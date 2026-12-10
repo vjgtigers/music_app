@@ -17,6 +17,14 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var sleepTimerEnd: Date?
     /// True when the sleep timer stops playback as the current song ends.
     @Published private(set) var sleepsAtEndOfSong = false
+    /// Whether the queue or the current song plays again when it ends. Kept between launches.
+    @Published private(set) var repeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: repeatModeKey) ?? "") ?? .off
+
+    enum RepeatMode: String {
+        case off, all, one
+    }
+
+    static let repeatModeKey = "repeatMode"
 
     private let library: MusicLibrary
     private let drive: GoogleDriveConnection
@@ -197,6 +205,21 @@ final class PlaybackController: ObservableObject {
     }
 
     /// Stops playback when the current song ends, replacing any sleep timer already set.
+    /// Steps through repeat off, the whole queue, and the current song.
+    func cycleRepeatMode() {
+        switch repeatMode {
+        case .off: repeatMode = .all
+        case .all: repeatMode = .one
+        case .one: repeatMode = .off
+        }
+        UserDefaults.standard.set(repeatMode.rawValue, forKey: Self.repeatModeKey)
+        // As with the sleep timer, a song the queue player has lined up would otherwise play instead of the repeat.
+        if repeatMode == .one, !isMidTransition {
+            discardGaplessNext()
+            gaplessAttemptedIndex = nil
+        }
+    }
+
     func setSleepTimerToEndOfSong() {
         cancelSleepTimer()
         sleepsAtEndOfSong = true
@@ -713,8 +736,13 @@ final class PlaybackController: ObservableObject {
 
         let sleeps = reachedEnd && sleepsAtEndOfSong
         if sleeps { sleepsAtEndOfSong = false }
-        if reachedEnd && hasNext && !sleeps {
+        let repeatsSong = repeatMode == .one && queue.indices.contains(queueIndex)
+        if reachedEnd && !sleeps && repeatsSong {
+            start(at: queueIndex, in: queue, fromPlaylist: isPlaylistQueue, cause: .autoplay, origin: .system)
+        } else if reachedEnd && hasNext && !sleeps {
             start(at: queueIndex + 1, in: queue, fromPlaylist: isPlaylistQueue, cause: .autoplay, origin: .system)
+        } else if reachedEnd && !sleeps && repeatMode == .all && !queue.isEmpty {
+            start(at: 0, in: queue, fromPlaylist: isPlaylistQueue, cause: .autoplay, origin: .system)
         } else {
             releaseAudioSession()
         }
@@ -832,6 +860,7 @@ final class PlaybackController: ObservableObject {
     /// Queues the next song behind the current one shortly before the current one ends.
     private func prepareGaplessNextIfNeeded() {
         guard usesGaplessPlayer, gaplessNext == nil, hasNext, gaplessAttemptedIndex != queueIndex + 1, !sleepsAtEndOfSong,
+              repeatMode != .one,
               isPlaying, pendingSeek == nil, !restartAtBeginning, !retryNeeded,
               let current = audio.currentItem, current === playingItem, current.status == .readyToPlay,
               duration > 0, duration - position <= Self.gaplessLeadTime else { return }
