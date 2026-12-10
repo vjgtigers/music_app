@@ -12,6 +12,7 @@ struct RidesView: View {
     @ObservedObject var recorder: RideRecorder
     @ObservedObject var library: MusicLibrary
     let player: PlaybackController
+    @State private var rideToDelete: MotorcycleRide?
 
     var body: some View {
         NavigationStack {
@@ -61,6 +62,9 @@ struct RidesView: View {
                                 if ride.endedAt == nil { Text("Incomplete").font(.caption).foregroundStyle(.secondary) }
                             }
                         }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Delete", systemImage: "trash", role: .destructive) { rideToDelete = ride }
+                        }
                     }
                 }
 
@@ -77,6 +81,18 @@ struct RidesView: View {
             }
             .navigationTitle("Rides")
             .popsToRoot()
+            .confirmationDialog(
+                "Delete this ride?",
+                isPresented: Binding(get: { rideToDelete != nil }, set: { if !$0 { rideToDelete = nil } }),
+                titleVisibility: .visible,
+                presenting: rideToDelete
+            ) { ride in
+                Button("Delete Ride", role: .destructive) { recorder.delete(ride) }
+                Button("Cancel", role: .cancel) {}
+            } message: { ride in
+                Text("The route and statistics from \(ride.startedAt.formatted(date: .abbreviated, time: .shortened)) "
+                     + "will be deleted. Your songs and listening history stay. This can’t be undone.")
+            }
         }
     }
 }

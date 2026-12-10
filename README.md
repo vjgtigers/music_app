@@ -22,7 +22,7 @@ To run on an iPhone, choose a signing team under **Signing & Capabilities**, set
 
 ## Record a ride
 
-Open **Rides**, tap **Start Ride** before leaving, and allow location while using the app with Precise Location enabled. You can play music or lock the screen during the ride. Tap **Finish Ride** when you’re done, then open the saved entry to see the route, distance, elapsed and moving time, average moving speed, top GPS speed, and tracks played during the ride. Music time only includes the portion that overlaps the ride.
+Open **Rides**, tap **Start Ride** before leaving, and allow location while using the app with Precise Location enabled. You can play music or lock the screen during the ride. Tap **Finish Ride** when you’re done, then open the saved entry to see the route, distance, elapsed and moving time, average moving speed, top GPS speed, and tracks played during the ride. Music time only includes the portion that overlaps the ride. To delete one saved ride, swipe left on it in the list.
 
 **Acceleration and braking** shows the hardest braking and acceleration, when each happened, and how many times either reached 0.3 g or more. The values come from changes in GPS speed measured over about 3 seconds, so rides recorded earlier have them too, and short, sharp stops read lower than their peak. A song's screen compares braking and acceleration during that song with the rest of the ride, and **Replay ride** shows the value at each moment.
 

@@ -71,6 +71,17 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         rides = remaining
     }
 
+    /// Deletes one saved ride. The ride being recorded can't be deleted.
+    func delete(_ ride: MotorcycleRide) {
+        guard ride.id != activeRide?.id, let store else { return }
+        if store.remove(ride) {
+            unsaved.removeValue(forKey: ride.id)
+            rides.removeAll { $0.id == ride.id }
+        } else {
+            storageIssue = "Couldn’t delete the ride. Try again."
+        }
+    }
+
     func checkpoint() {
         if let activeRide { unsaved[activeRide.id] = activeRide }
         for ride in Array(unsaved.values) { persist(ride) }
