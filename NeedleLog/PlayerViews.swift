@@ -364,7 +364,8 @@ struct NowPlayingView: View {
                     repeatButton
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    UpNextMenu(hasNext: player.hasNext, canShuffle: player.canShuffleUpcoming, player: player)
+                    QueueOptionsMenu(hasQueue: !tracks.isEmpty, hasNext: player.hasNext,
+                                     canShuffle: player.canShuffleUpcoming, player: player, library: library)
                         .equatable()
                 }
             }
@@ -530,28 +531,51 @@ struct NowPlayingView: View {
     }
 }
 
-/// Shuffles or clears the songs after the current one. The menu doubles as the confirmation for clearing. Like
-/// `QueueRow`, it compares only what it shows, so the open menu isn't rebuilt each time the playing song's time moves.
-private struct UpNextMenu: View, Equatable {
+/// Shuffles, saves or clears the queue. The menu doubles as the confirmation for clearing. Like `QueueRow`, it
+/// compares only what it shows, so the open menu isn't rebuilt each time the playing song's time moves.
+private struct QueueOptionsMenu: View, Equatable {
+    let hasQueue: Bool
     let hasNext: Bool
     let canShuffle: Bool
     let player: PlaybackController
+    let library: MusicLibrary
 
-    static func == (lhs: UpNextMenu, rhs: UpNextMenu) -> Bool {
-        lhs.hasNext == rhs.hasNext && lhs.canShuffle == rhs.canShuffle && lhs.player === rhs.player
+    @State private var savesQueue = false
+    @State private var playlistName = ""
+
+    static func == (lhs: QueueOptionsMenu, rhs: QueueOptionsMenu) -> Bool {
+        lhs.hasQueue == rhs.hasQueue && lhs.hasNext == rhs.hasNext && lhs.canShuffle == rhs.canShuffle
+            && lhs.player === rhs.player && lhs.library === rhs.library
     }
 
     var body: some View {
         Menu {
             Button("Shuffle Up Next", systemImage: "shuffle") { player.shuffleUpcoming() }
                 .disabled(!canShuffle)
+            Button("Save Queue as Playlist", systemImage: "text.badge.plus") {
+                playlistName = ""
+                savesQueue = true
+            }
             Button("Clear Up Next", systemImage: "text.badge.minus", role: .destructive) { player.clearUpcoming() }
+                .disabled(!hasNext)
         } label: {
             Image(systemName: "ellipsis.circle")
         }
         .menuOrder(.fixed)
-        .disabled(!hasNext)
-        .accessibilityLabel("Up next options")
+        .disabled(!hasQueue)
+        .accessibilityLabel("Queue options")
+        .alert("Save Queue as Playlist", isPresented: $savesQueue) {
+            TextField("Playlist name", text: $playlistName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                if let id = library.createPlaylist(named: playlistName) {
+                    _ = library.addTracks(player.queue, toPlaylist: id)
+                }
+            }
+            .disabled(playlistName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } message: {
+            Text("The queue's songs are added in their current order.")
+        }
     }
 }
 
