@@ -24,7 +24,18 @@ struct RidesView: View {
                 Section("Ride recording") {
                     if let ride = recorder.activeRide {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
-                            LabeledContent("Elapsed time", value: playbackTime(ride.elapsed(through: context.date)))
+                            LabeledContent {
+                                Text(playbackTime(ride.elapsed(through: context.date)))
+                            } label: {
+                                Text("Elapsed time")
+                                // Location arrives about once a second, so a long silence means the GPS signal is weak
+                                // or lost, and that stretch of the route won't be recorded.
+                                if let last = ride.points.last,
+                                   context.date.timeIntervalSince(last.time) > MotorcycleRide.maximumSpeedGap {
+                                    Text("No GPS fix for \(playbackTime(context.date.timeIntervalSince(last.time)))")
+                                        .foregroundStyle(.orange)
+                                }
+                            }
                         }
                         LabeledContent("Distance", value: rideDistance(ride.distance))
                         if ride.points.isEmpty {
