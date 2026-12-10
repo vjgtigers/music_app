@@ -337,6 +337,8 @@ struct SongOptionsMenu: View {
     let track: Track
     /// Adds Play Next and Add to Queue when given; left out in the queue itself.
     var player: PlaybackController? = nil
+    /// Adds Remove from Queue when given, for songs in the queue other than the one playing.
+    var removeFromQueue: (() -> Void)? = nil
 
     @State private var showsDeleteConfirmation = false
 
@@ -355,6 +357,11 @@ struct SongOptionsMenu: View {
                     player.addToQueue([track])
                 } label: {
                     Label("Add to Queue", systemImage: "text.append")
+                }
+            }
+            if let removeFromQueue {
+                Button(action: removeFromQueue) {
+                    Label("Remove from Queue", systemImage: "minus.circle")
                 }
             }
             AddToPlaylistMenu(library: library, track: track)

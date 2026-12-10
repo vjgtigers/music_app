@@ -343,6 +343,12 @@ struct NowPlayingView: View {
                 }
             }
             .navigationTitle("Queue")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ClearUpNextMenu(hasNext: player.hasNext, player: player)
+                        .equatable()
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
         }
         .onChange(of: player.currentTrack?.id) { _, _ in draggedPosition = nil }
@@ -485,6 +491,25 @@ struct NowPlayingView: View {
     }
 }
 
+/// Clears the songs after the current one. The menu doubles as the confirmation. Like `QueueRow`, it compares only
+/// what it shows, so the open menu isn't rebuilt each time the playing song's time moves.
+private struct ClearUpNextMenu: View, Equatable {
+    let hasNext: Bool
+    let player: PlaybackController
+
+    static func == (lhs: ClearUpNextMenu, rhs: ClearUpNextMenu) -> Bool {
+        lhs.hasNext == rhs.hasNext && lhs.player === rhs.player
+    }
+
+    var body: some View {
+        Menu("Clear") {
+            Button("Clear Up Next", systemImage: "text.badge.minus", role: .destructive) { player.clearUpcoming() }
+        }
+        .disabled(!hasNext)
+        .accessibilityLabel("Clear up next")
+    }
+}
+
 /// Pauses playback after a while or at the end of the song. Like `QueueRow`, it compares only what it shows, so the
 /// open menu isn't rebuilt, and doesn't flash, each time the playing song's time moves.
 private struct SleepTimerMenu: View, Equatable {
@@ -570,7 +595,8 @@ private struct QueueRow: View, Equatable {
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
             .accessibilityValue(isCurrent ? "Current track" : "")
 
-            SongOptionsMenu(library: library, track: track)
+            SongOptionsMenu(library: library, track: track,
+                            removeFromQueue: isCurrent ? nil : { [player, index] in player.removeQueuedTrack(at: index) })
         }
         .padding(.trailing, insets.trailing)
         .background(isCurrent ? Color.teal.opacity(0.12) : Color.clear)

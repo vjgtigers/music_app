@@ -255,6 +255,38 @@ final class PlaybackController: ObservableObject {
             if movedIndex(next.index) != queueIndex + 1 && !isMidTransition { discardGaplessNext() }
         }
         gaplessAttemptedIndex = gaplessNext?.index
+        queueChanged()
+    }
+
+    /// Takes the song at `index` out of the queue. The playing song stays.
+    func removeQueuedTrack(at index: Int) {
+        guard queue.indices.contains(index), index != queueIndex else { return }
+        if let next = gaplessNext {
+            if next.index == index {
+                // The queue player is already playing it, so it stays until the hand-over.
+                guard !isMidTransition else { return }
+                discardGaplessNext()
+            } else if next.index > index {
+                gaplessNext = GaplessNext(index: next.index - 1, item: next.item, loader: next.loader)
+            }
+        }
+        queue.remove(at: index)
+        if index < queueIndex { queueIndex -= 1 }
+        gaplessAttemptedIndex = gaplessNext?.index
+        queueChanged()
+    }
+
+    /// Removes every song after the current one.
+    func clearUpcoming() {
+        guard hasNext, !isMidTransition else { return }
+        discardGaplessNext()
+        queue.removeSubrange((queueIndex + 1)...)
+        gaplessAttemptedIndex = nil
+        queueChanged()
+    }
+
+    /// Saves and shows a queue whose songs were added, removed or moved.
+    private func queueChanged() {
         prepareSilenceTrims()
         saveResumeState(includingQueue: true)
         objectWillChange.send()
@@ -290,11 +322,7 @@ final class PlaybackController: ObservableObject {
             if shifted != queueIndex + 1 && !isMidTransition { discardGaplessNext() }
         }
         gaplessAttemptedIndex = gaplessNext?.index
-        prepareSilenceTrims()
-        saveResumeState(includingQueue: true)
-        objectWillChange.send()
-        updatePlaylistPreloading()
-        updateNowPlaying()
+        queueChanged()
     }
 
     func playPrevious(origin: ListeningOrigin = .app) {
