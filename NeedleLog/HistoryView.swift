@@ -41,6 +41,18 @@ struct HistoryView: View {
                             $0.recordDate.map { calendar.isDate($0, equalTo: .now, toGranularity: .weekOfYear) } == true
                         }
                         LabeledContent("Played this week", value: playbackTime(thisWeek.reduce(0.0) { $0 + $1.secondsListened }))
+                        if let top = Self.topTrack(thisWeek), let track = tracks[top.id] {
+                            LabeledContent {
+                                Text(top.plays == 1 ? "1 play" : "\(top.plays.formatted()) plays")
+                            } label: {
+                                Text("Top song this week")
+                                Text(track.title)
+                            }
+                        }
+                        let streak = Self.streak(snapshot.plays)
+                        if streak >= 2 {
+                            LabeledContent("Listening streak", value: "\(streak.formatted()) days")
+                        }
                         let days = Self.dailyListening(snapshot.plays, dayCount: 7)
                         Chart(days) { day in
                             BarMark(x: .value("Day", day.start, unit: .day), y: .value("Minutes", day.seconds / 60))
@@ -120,6 +132,28 @@ struct HistoryView: View {
         } message: {
             Text("Try saving the CSV to a different location in Files.")
         }
+    }
+
+    /// The song played most often among `plays`, by plays that count, and how many times.
+    private static func topTrack(_ plays: [ListeningPlay]) -> (id: UUID, plays: Int)? {
+        var counts: [UUID: Int] = [:]
+        for play in plays where play.countsAsPlay { counts[play.trackID, default: 0] += 1 }
+        // Ties go the same way every time, so the row doesn't flip between songs as the screen updates.
+        return counts.max { ($0.value, $0.key.uuidString) < ($1.value, $1.key.uuidString) }.map { (id: $0.key, plays: $0.value) }
+    }
+
+    /// How many days in a row, through today or yesterday, have some listening.
+    private static func streak(_ plays: [ListeningPlay]) -> Int {
+        let calendar = Calendar.current
+        let days = Set(plays.lazy.filter { $0.secondsListened > 0 }.compactMap(\.recordDate).map(calendar.startOfDay))
+        var day = calendar.startOfDay(for: .now)
+        if !days.contains(day), let yesterday = calendar.date(byAdding: .day, value: -1, to: day) { day = yesterday }
+        var count = 0
+        while days.contains(day), let previous = calendar.date(byAdding: .day, value: -1, to: day) {
+            count += 1
+            day = previous
+        }
+        return count
     }
 
     /// Time played on one day.
