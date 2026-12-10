@@ -137,6 +137,26 @@ struct SongCountFooter: View {
     }
 }
 
+/// A note under a List or Form's last section. Use it there instead of a footer: the space every list keeps clear of
+/// the mini-player is placed between the last section and its footer, which pushes a footer far below its rows.
+struct ListEndNote: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Section {
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .listRowBackground(Color.clear)
+        }
+        .listSectionSpacing(0)
+    }
+}
+
 /// One line of text that scrolls sideways when it's too long to fit, pausing at the start of each pass.
 /// With Reduce Motion on, a long line is cut short instead.
 struct MarqueeText: View {

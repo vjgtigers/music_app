@@ -377,9 +377,8 @@ private struct SettingsView: View {
                         Text("\(count) \(count == 1 ? "song" : "songs") each way").tag(count)
                     }
                 }
-            } footer: {
-                Text("Buffer the start of Google Drive songs before and after the current track, in playback order.")
             }
+            ListEndNote("Buffer the start of Google Drive songs before and after the current track, in playback order.")
         }
         .navigationTitle("Playback")
     }
@@ -526,8 +525,14 @@ private struct StorageSettingsView: View {
                     Button(category.deleteTitle, role: .destructive) { pendingDeletion = category }
                         .disabled(count(for: category) == 0 || (category == .rides && rides.activeRide != nil))
                 } footer: {
-                    Text(category.footer)
+                    // The last category's note goes under the list instead, as a footer there would sit too low.
+                    if category != StorageCategory.allCases.last {
+                        Text(category.footer)
+                    }
                 }
+            }
+            if let last = StorageCategory.allCases.last {
+                ListEndNote(last.footer)
             }
         }
         .navigationTitle("Storage")
