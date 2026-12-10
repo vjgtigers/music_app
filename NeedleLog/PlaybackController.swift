@@ -206,7 +206,6 @@ final class PlaybackController: ObservableObject {
         }
     }
 
-    /// Stops playback when the current song ends, replacing any sleep timer already set.
     /// Steps through repeat off, the whole queue, and the current song.
     func cycleRepeatMode() {
         switch repeatMode {
@@ -236,6 +235,7 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    /// Stops playback when the current song ends, replacing any sleep timer already set.
     func setSleepTimerToEndOfSong() {
         cancelSleepTimer()
         sleepsAtEndOfSong = true
