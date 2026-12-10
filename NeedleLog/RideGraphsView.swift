@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Extra graphs for a ride, part of the planned subscription.
 struct RideGraphsView: View {
+    @Environment(\.distanceUnit) private var unit
     let ride: MotorcycleRide
     let history: LibrarySnapshot
     let isDemo: Bool
@@ -40,11 +41,13 @@ struct RideGraphsView: View {
         .sheet(item: $mapOverlay) { overlay in
             RideMapSheet(ride: ride, title: overlay.title, overlay: overlay)
         }
-        .task {
-            guard data == nil else { return }
+        // The graphs are worked out in the chosen units, so they're worked out again if those change.
+        .task(id: unit) {
+            guard data?.unit != unit else { return }
             let ride = self.ride
             let history = self.history
-            data = await Task.detached(priority: .userInitiated) { RideGraphData(ride: ride, history: history) }.value
+            let unit = self.unit
+            data = await Task.detached(priority: .userInitiated) { RideGraphData(ride: ride, history: history, unit: unit) }.value
         }
     }
 
@@ -87,7 +90,7 @@ struct RideGraphsView: View {
     private func songsSection(_ data: RideGraphData) -> some View {
         let bySpeed = songMeasure == .speed
         let bars = data.songs.compactMap { song -> SongComparisonChart.Bar? in
-            let value = bySpeed ? song.averageSpeed.map(mph) : song.hardestBraking.map { $0 / RideAcceleration.gravity }
+            let value = bySpeed ? song.averageSpeed.map(data.unit.speed) : song.hardestBraking.map { $0 / RideAcceleration.gravity }
             return value.map { SongComparisonChart.Bar(id: song.label, value: $0) }
         }
         .sorted { $0.value > $1.value }
@@ -104,8 +107,8 @@ struct RideGraphsView: View {
                     Text(bySpeed ? "Not enough GPS speed readings while songs played." : "No braking was measured while songs played.")
                         .foregroundStyle(.secondary)
                 } else if bySpeed {
-                    SongComparisonChart(bars: bars, color: .teal, reference: data.ride.averageMovingSpeed.map(mph)) {
-                        $0.formatted(.number.precision(.fractionLength(1))) + " mph"
+                    SongComparisonChart(bars: bars, color: .teal, reference: data.ride.averageMovingSpeed.map(data.unit.speed)) {
+                        $0.formatted(.number.precision(.fractionLength(1))) + " " + data.unit.speedSymbol
                     }
                 } else {
                     SongComparisonChart(bars: bars, color: .orange, reference: nil) {
@@ -133,8 +136,8 @@ struct RideGraphsView: View {
                 RideTrace(points: data.ride.points,
                           legColors: data.legSpeeds.map { $0.map { routeSpeedColor($0 / data.peakLegSpeed) } })
                     .frame(height: 220)
-                ColorScaleLegend(leading: "0 mph", colors: stride(from: 0.0, through: 1, by: 0.25).map(routeSpeedColor),
-                                 trailing: rideSpeed(data.peakLegSpeed))
+                ColorScaleLegend(leading: "0 " + data.unit.speedSymbol, colors: stride(from: 0.0, through: 1, by: 0.25).map(routeSpeedColor),
+                                 trailing: rideSpeed(data.peakLegSpeed, unit))
             } else {
                 RideTrace(points: data.ride.points, legColors: data.legAccelerations.map { $0.map(routeAccelerationColor) })
                     .frame(height: 220)
@@ -158,7 +161,7 @@ struct RideGraphsView: View {
             if data.speedBands.allSatisfy({ $0.seconds == 0 }) {
                 Text("Not enough GPS speed readings to measure this ride.").foregroundStyle(.secondary)
             } else {
-                SpeedBandChart(bands: data.speedBands)
+                SpeedBandChart(bands: data.speedBands, unit: data.unit)
                 mapButton { data.speedBandMap() }
             }
         } header: {
@@ -180,7 +183,8 @@ struct RideGraphsView: View {
         } header: {
             Text("Stops")
         } footer: {
-            Text("Stops of 10 seconds or more below about 3 mph, the same cutoff moving time uses.")
+            Text("Stops of 10 seconds or more below about \(unit.speedText(MotorcycleRide.stoppedSpeed, places: 0)), "
+                 + "the same cutoff moving time uses.")
         }
     }
 
@@ -203,7 +207,8 @@ struct RideGraphsView: View {
         let lateral = data.cornering.samples.map(\.lateral)
         return Section {
             if lateral.isEmpty {
-                Text("Not enough GPS readings above 11 mph to estimate cornering on this ride.").foregroundStyle(.secondary)
+                Text("Not enough GPS readings above \(data.corneringSpeedText) to estimate cornering on this ride.")
+                    .foregroundStyle(.secondary)
             } else {
                 if !data.corneringDots.isEmpty { CorneringChart(dots: data.corneringDots) }
                 LabeledContent("Hardest left cornering", value: lateral.filter { $0 < 0 }.min().map(rideAcceleration) ?? "None")
@@ -214,7 +219,7 @@ struct RideGraphsView: View {
             Text("Cornering and braking")
         } footer: {
             Text("Each dot is a moment of the ride. Cornering is estimated from how fast the GPS direction of travel "
-                 + "turns above 11 mph, so it's rough and reads lower than the tightest part of a corner.")
+                 + "turns above \(data.corneringSpeedText), so it's rough and reads lower than the tightest part of a corner.")
         }
     }
 
@@ -222,7 +227,8 @@ struct RideGraphsView: View {
         let corners = data.cornering.corners
         return Section {
             if data.cornering.samples.isEmpty {
-                Text("Not enough GPS readings above 11 mph to estimate lean on this ride.").foregroundStyle(.secondary)
+                Text("Not enough GPS readings above \(data.corneringSpeedText) to estimate lean on this ride.")
+                    .foregroundStyle(.secondary)
             } else if corners.isEmpty {
                 Text("No corners leaned \(rideDegrees(RideCornering.cornerLean)) or more.").foregroundStyle(.secondary)
             } else {
@@ -249,13 +255,14 @@ struct RideGraphsView: View {
                 Text("No elevation was saved on this ride. Rides recorded from now on save it.").foregroundStyle(.secondary)
             } else {
                 ElevationChart(data: data)
-                LabeledContent("Highest", value: rideFeet(data.elevation.map(\.value).max() ?? 0))
-                LabeledContent("Lowest", value: rideFeet(data.elevation.map(\.value).min() ?? 0))
+                LabeledContent("Highest", value: rideHeight(data.elevation.map(\.value).max() ?? 0, data.unit))
+                LabeledContent("Lowest", value: rideHeight(data.elevation.map(\.value).min() ?? 0, data.unit))
                 if let climb = data.climb {
-                    LabeledContent("Climbed", value: rideFeet(climb * 3.28084))
+                    LabeledContent("Climbed", value: rideHeight(climb, data.unit))
                 }
                 mapButton { data.elevationMap() }
-                Text("GPS elevation can be off by 30 feet or more, so the climb counts only rises of about 30 feet or more.")
+                Text("GPS elevation can be off by \(data.gpsHeightError) or more, so the climb counts only rises of about "
+                     + "\(data.gpsHeightError) or more.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -294,7 +301,7 @@ struct RideGraphData {
     }
 
     struct SpeedBand: Identifiable {
-        /// The band's label in mph, such as 20–40.
+        /// The band's label in mph or km/h, such as 20–40.
         let id: String
         let seconds: TimeInterval
     }
@@ -307,13 +314,16 @@ struct RideGraphData {
         let longitudinal: Double
     }
 
-    static let speedBandMPH = 20
     static let speedBandCount = 5
+    /// The width of each speed band: 20 mph, or 30 km/h.
+    static func speedBandWidth(_ unit: DistanceUnit) -> Int { unit == .miles ? 20 : 30 }
     static let minimumStop: TimeInterval = 10
     /// Charts with more points than this are thinned out to keep them quick to draw.
     static let maximumChartPoints = 1_000
 
     let ride: MotorcycleRide
+    /// The units the figures, labels and map legends are in.
+    let unit: DistanceUnit
     let replay: RideReplay
     let durationMinutes: Double
     let speedPoints: [RideChartPoint]
@@ -338,13 +348,14 @@ struct RideGraphData {
     let acceleration: RideAcceleration
     let cornering: RideCornering
     let corneringDots: [CorneringDot]
-    /// In feet.
+    /// In meters.
     let elevation: [RideChartPoint]
     /// In meters.
     let climb: Double?
 
-    init(ride: MotorcycleRide, history: LibrarySnapshot) {
+    init(ride: MotorcycleRide, history: LibrarySnapshot, unit: DistanceUnit) {
         self.ride = ride
+        self.unit = unit
         let replay = RideReplay(ride: ride, history: history)
         self.replay = replay
         durationMinutes = max(0.1, replay.duration / 60)
@@ -354,7 +365,7 @@ struct RideGraphData {
         var speedPoints: [RideChartPoint] = []
         for (run, points) in replay.speedRuns.enumerated() {
             for point in points {
-                speedPoints.append(RideChartPoint(id: speedPoints.count, minutes: point.offset / 60, value: mph(point.speed), run: run))
+                speedPoints.append(RideChartPoint(id: speedPoints.count, minutes: point.offset / 60, value: unit.speed(point.speed), run: run))
             }
         }
         self.speedPoints = speedPoints
@@ -403,11 +414,11 @@ struct RideGraphData {
         }
         peakLegSpeed = max(1, legSpeeds.compactMap { $0 }.max() ?? 0)
 
-        let bandSeconds = ride.secondsAtSpeeds(bandWidth: Double(Self.speedBandMPH) * 1_609.344 / 3_600,
-                                               bandCount: Self.speedBandCount)
+        let bandWidth = Self.speedBandWidth(unit)
+        let bandSeconds = ride.secondsAtSpeeds(bandWidth: unit.metersPerSecond(Double(bandWidth)), bandCount: Self.speedBandCount)
         speedBands = bandSeconds.enumerated().map { index, seconds in
-            let low = index * Self.speedBandMPH
-            let label = index == Self.speedBandCount - 1 ? "\(low)+" : "\(low)–\(low + Self.speedBandMPH)"
+            let low = index * bandWidth
+            let label = index == Self.speedBandCount - 1 ? "\(low)+" : "\(low)–\(low + bandWidth)"
             return SpeedBand(id: label, seconds: seconds)
         }
         stops = ride.stops(minimumDuration: Self.minimumStop)
@@ -435,13 +446,19 @@ struct RideGraphData {
             // Thin out long rides, but keep the first point after each gap so runs stay apart.
             let startsRun = elevation.last.map { $0.run != run } ?? true
             guard startsRun || index.isMultiple(of: elevationStep) || index == measured.count - 1 else { continue }
-            elevation.append(RideChartPoint(id: elevation.count, minutes: minutes(point.time), value: altitude * 3.28084, run: run))
+            elevation.append(RideChartPoint(id: elevation.count, minutes: minutes(point.time), value: altitude, run: run))
         }
         self.elevation = elevation
         climb = ride.climb()
     }
 
     func minutes(_ date: Date) -> Double { date.timeIntervalSince(ride.startedAt) / 60 }
+
+    /// The speed cornering is estimated above, such as "11 mph".
+    var corneringSpeedText: String { unit.speedText(RideCornering.minimumSpeed, places: 0) }
+
+    /// How far off GPS elevation can be, roughly.
+    var gpsHeightError: String { unit == .miles ? "30 feet" : "10 meters" }
 
     /// The time covered by `intervals`, counting overlaps once.
     private static func totalSeconds(_ intervals: [DateInterval]) -> TimeInterval {
@@ -507,7 +524,7 @@ private extension RideGraphData {
         return RouteMapOverlay(title: title,
                                legLevels: legSpeeds.map { $0.map { Self.mapStep($0 / peakLegSpeed) } },
                                colors: Self.scaleColors(routeSpeedColor),
-                               legend: .scale(leading: "0 mph", trailing: rideSpeed(peakLegSpeed)),
+                               legend: .scale(leading: "0 " + unit.speedSymbol, trailing: rideSpeed(peakLegSpeed, unit)),
                                markers: markers,
                                note: (markers.isEmpty ? "" : "Markers show where each song started. ")
                                    + "Gray parts of the route have no GPS speed.")
@@ -545,12 +562,12 @@ private extension RideGraphData {
 
     func speedBandMap() -> RouteMapOverlay {
         let count = Self.speedBandCount
-        let bandWidth = Double(Self.speedBandMPH) * 1_609.344 / 3_600
+        let bandWidth = unit.metersPerSecond(Double(Self.speedBandWidth(unit)))
         let colors = Self.scaleColors(routeSpeedColor, steps: count)
         return RouteMapOverlay(title: "Time at each speed",
                                legLevels: legSpeeds.map { $0.map { min(count - 1, Int($0 / bandWidth)) } },
                                colors: colors,
-                               legend: .keys(speedBands.enumerated().map { RouteMapKey(name: "\($1.id) mph", color: colors[$0]) }))
+                               legend: .keys(speedBands.enumerated().map { RouteMapKey(name: "\($1.id) \(unit.speedSymbol)", color: colors[$0]) }))
     }
 
     func stopsMap() -> RouteMapOverlay {
@@ -597,7 +614,7 @@ private extension RideGraphData {
                                colors: Self.scaleColors(routeCorneringColor),
                                legend: .scale(leading: "0 g", trailing: rideAcceleration(Self.mapCorneringRange) + "+"),
                                markers: markers,
-                               note: "Cornering is estimated above 11 mph, so slower parts of the route are gray. "
+                               note: "Cornering is estimated above \(corneringSpeedText), so slower parts of the route are gray. "
                                    + "Braking is on the G-force map.")
     }
 
@@ -629,14 +646,14 @@ private extension RideGraphData {
             return Self.mapStep(((start + end) / 2 - bottom) / range)
         }
         let markers = [
-            highest.map { RouteMapMarker(title: "Highest, " + rideFeet(($0.altitude ?? 0) * 3.28084),
+            highest.map { RouteMapMarker(title: "Highest, " + rideHeight($0.altitude ?? 0, unit),
                                          systemImage: "arrow.up.to.line", color: .brown, point: $0) },
-            lowest.map { RouteMapMarker(title: "Lowest, " + rideFeet(($0.altitude ?? 0) * 3.28084),
+            lowest.map { RouteMapMarker(title: "Lowest, " + rideHeight($0.altitude ?? 0, unit),
                                         systemImage: "arrow.down.to.line", color: .green, point: $0) },
         ].compactMap { $0 }
         return RouteMapOverlay(title: "Elevation", legLevels: levels, colors: Self.scaleColors(routeElevationColor),
-                               legend: .scale(leading: rideFeet(bottom * 3.28084), trailing: rideFeet((bottom + range) * 3.28084)),
+                               legend: .scale(leading: rideHeight(bottom, unit), trailing: rideHeight(bottom + range, unit)),
                                markers: markers,
-                               note: "GPS elevation can be off by 30 feet or more.")
+                               note: "GPS elevation can be off by \(gpsHeightError) or more.")
     }
 }

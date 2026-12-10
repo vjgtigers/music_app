@@ -14,8 +14,9 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
     static let startsMusicKey = "startsMusicWithRides"
     /// The setting that pauses the music when a ride finishes.
     static let pausesMusicKey = "pausesMusicAfterRides"
-    /// The setting that reads out the distance every so many miles while recording. 0 turns it off.
-    static let announcedMilesKey = "announcedMilesDuringRides"
+    /// The setting that reads out the distance every so many miles or kilometers while recording. 0 turns it off.
+    /// It's stored under its name from when it only counted miles, so the choice is kept.
+    static let announcedDistanceKey = "announcedMilesDuringRides"
 
     @Published private(set) var activeRide: MotorcycleRide?
     @Published private(set) var rides: [MotorcycleRide] = []
@@ -41,8 +42,8 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
     private var store: RideFiles?
     private var unsaved: [UUID: MotorcycleRide] = [:]
     private var lastSave = ContinuousClock.now
-    /// The distance setting and how many of its steps the ride had passed at the last GPS fix.
-    private var announcedDistance: (interval: Int, steps: Int)?
+    /// The distance setting, the unit, and how many of its steps the ride had passed at the last GPS fix.
+    private var announcedDistance: (interval: Int, unit: DistanceUnit, steps: Int)?
     private let liveActivity = RideActivityController()
 
     override init() {
@@ -195,20 +196,22 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         if awaitingFirstFix || lastSave.duration(to: .now) >= .seconds(10) { persist(ride) }
     }
 
-    /// Reads out the distance and time each time the ride passes another step of the chosen number of miles.
+    /// Reads out the distance and time each time the ride passes another step of the chosen number of miles
+    /// or kilometers.
     private func announceDistanceIfDue(_ ride: MotorcycleRide) {
-        let interval = UserDefaults.standard.integer(forKey: Self.announcedMilesKey)
+        let interval = UserDefaults.standard.integer(forKey: Self.announcedDistanceKey)
         guard interval > 0 else {
             announcedDistance = nil
             return
         }
-        let steps = Int(ride.distance / 1_609.344) / interval
-        // Turning the setting on or changing it mid-ride counts from where the ride is, rather than
+        let unit = DistanceUnit.current
+        let steps = Int(unit.distance(ride.distance)) / interval
+        // Turning the setting on or changing it or the units mid-ride counts from where the ride is, rather than
         // announcing a distance already passed.
-        if let last = announcedDistance, last.interval == interval, steps > last.steps {
-            PlaybackController.current?.announce(ride.spokenMilestone(miles: steps * interval, at: .now))
+        if let last = announcedDistance, last.interval == interval, last.unit == unit, steps > last.steps {
+            PlaybackController.current?.announce(ride.spokenMilestone(steps * interval, unit, at: .now))
         }
-        announcedDistance = (interval, steps)
+        announcedDistance = (interval, unit, steps)
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
@@ -359,7 +362,7 @@ struct FinishRideIntent: AppIntent {
         guard let ride = recorder.rides.first(where: { $0.id == finishedID }) else {
             return .result(dialog: "Ride saved.")
         }
-        return .result(dialog: "Ride saved. \(ride.spokenSummary(at: .now))")
+        return .result(dialog: "Ride saved. \(ride.spokenSummary(at: .now, in: .current))")
     }
 }
 
@@ -392,7 +395,7 @@ struct RideStatusIntent: AppIntent {
         guard let ride = RideRecorder.current?.activeRide else {
             return .result(dialog: "No ride is being recorded.")
         }
-        return .result(dialog: "\(ride.spokenStatus(at: .now))")
+        return .result(dialog: "\(ride.spokenStatus(at: .now, in: .current))")
     }
 }
 

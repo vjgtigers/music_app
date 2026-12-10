@@ -12,6 +12,7 @@ struct NeedleLogApp: App {
     @StateObject private var player: PlaybackController
     @StateObject private var rides = RideRecorder()
     @AppStorage("appearanceMode") private var appearanceMode = AppearanceMode.dark
+    @AppStorage(DistanceUnit.storageKey) private var distanceUnit = DistanceUnit.regionDefault
 
     init() {
         let library = MusicLibrary()
@@ -29,6 +30,7 @@ struct NeedleLogApp: App {
                 .environmentObject(artwork)
                 .tint(.teal)
                 .preferredColorScheme(appearanceMode.colorScheme)
+                .environment(\.distanceUnit, distanceUnit)
                 .task { await drive.restore() }
                 .onOpenURL { url in
                     if url == RideActivityAttributes.rideURL {
@@ -329,6 +331,7 @@ private struct SettingsView: View {
     @AppStorage(MoreRideGraphs.unlockedKey) private var moreGraphsUnlocked = false
     @AppStorage("appearanceMode") private var appearanceMode = AppearanceMode.dark
     @AppStorage(PlaylistLayout.storageKey) private var playlistLayout = PlaylistLayout.list
+    @AppStorage(DistanceUnit.storageKey) private var distanceUnit = DistanceUnit.regionDefault
 
     var body: some View {
         NavigationStack {
@@ -396,6 +399,14 @@ private struct SettingsView: View {
                 }
             }
             Toggle("Show Rides Tab", isOn: $showsRidesTab)
+            Picker(selection: $distanceUnit) {
+                ForEach(DistanceUnit.allCases, id: \.self) { unit in
+                    Text(unit.rawValue).tag(unit)
+                }
+            } label: {
+                Text("Distance Units")
+                Text(distanceUnit == .miles ? "Rides show miles, mph and feet." : "Rides show kilometers, km/h and meters.")
+            }
         }
         .navigationTitle("Appearance")
     }

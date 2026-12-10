@@ -17,6 +17,8 @@ struct RideActivityAttributes: ActivityAttributes {
         var song: String?
         /// Set once the ride is finished and saved.
         var endedAt: Date?
+        /// The units chosen in the app, which the extension can't read itself.
+        var unit: DistanceUnit
     }
 
     let startedAt: Date

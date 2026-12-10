@@ -11,6 +11,7 @@ extension RideDetailView: Equatable {
 }
 
 struct RideDetailView: View {
+    @Environment(\.distanceUnit) private var unit
     let ride: MotorcycleRide
     let rides: [MotorcycleRide]
     let history: LibrarySnapshot
@@ -78,18 +79,18 @@ struct RideDetailView: View {
                 }
             }
             Section("Ride statistics") {
-                LabeledContent("Distance", value: rideDistance(ride.distance))
+                LabeledContent("Distance", value: rideDistance(ride.distance, unit))
                 LabeledContent("Elapsed time", value: playbackTime(ride.elapsed(through: ride.lastRecordedAt)))
                 LabeledContent("Moving time", value: playbackTime(ride.movingTime))
                 let stopped = ride.elapsed(through: ride.lastRecordedAt) - ride.movingTime
                 if stopped >= 60 { LabeledContent("Stopped", value: playbackTime(stopped)) }
-                LabeledContent("Average moving speed", value: rideSpeed(ride.averageMovingSpeed))
+                LabeledContent("Average moving speed", value: rideSpeed(ride.averageMovingSpeed, unit))
                 // The climb is one of the More Graphs figures, so it shows here only once those are unlocked.
                 if moreGraphsUnlocked, let climb = ride.climb() {
-                    LabeledContent("Climbed", value: rideFeet(climb * 3.28084))
+                    LabeledContent("Climbed", value: rideHeight(climb, unit))
                 }
                 LabeledContent {
-                    Text(rideSpeed(ride.topSpeed))
+                    Text(rideSpeed(ride.topSpeed, unit))
                 } label: {
                     Text("Top GPS speed")
                     if ride.topSpeed != nil, let song = topSpeedTime.flatMap({ song(at: $0, in: replay) }) {
@@ -201,13 +202,13 @@ struct RideDetailView: View {
     private func summary(songCount: Int) -> String {
         var lines = [
             (name ?? "Ride") + " · " + ride.startedAt.formatted(date: .abbreviated, time: .shortened),
-            "Distance: " + rideDistance(ride.distance),
+            "Distance: " + rideDistance(ride.distance, unit),
             "Moving time: " + playbackTime(ride.movingTime),
-            "Average moving speed: " + rideSpeed(ride.averageMovingSpeed),
-            "Top GPS speed: " + rideSpeed(ride.topSpeed),
+            "Average moving speed: " + rideSpeed(ride.averageMovingSpeed, unit),
+            "Top GPS speed: " + rideSpeed(ride.topSpeed, unit),
         ]
         // Like the Climbed row, the climb is shared only once More Graphs is unlocked.
-        if moreGraphsUnlocked, let climb = ride.climb() { lines.append("Climbed: " + rideFeet(climb * 3.28084)) }
+        if moreGraphsUnlocked, let climb = ride.climb() { lines.append("Climbed: " + rideHeight(climb, unit)) }
         if songCount > 0 { lines.append("Songs played: " + songCount.formatted()) }
         return lines.joined(separator: "\n")
     }
@@ -219,6 +220,7 @@ struct RideDetailView: View {
 }
 
 private struct RideSongView: View {
+    @Environment(\.distanceUnit) private var unit
     let ride: MotorcycleRide
     let song: RideSong
     let title: String
@@ -253,11 +255,11 @@ private struct RideSongView: View {
             }
 
             Section("Average moving speed") {
-                LabeledContent("During this song", value: rideSpeed(comparison.averageDuringSong))
-                LabeledContent("Rest of the ride", value: rideSpeed(comparison.averageElsewhere))
+                LabeledContent("During this song", value: rideSpeed(comparison.averageDuringSong, unit))
+                LabeledContent("Rest of the ride", value: rideSpeed(comparison.averageElsewhere, unit))
                 if let songSpeed = comparison.averageDuringSong, let otherSpeed = comparison.averageElsewhere {
                     let difference = songSpeed - otherSpeed
-                    LabeledContent("Observed difference", value: (difference > 0 ? "+" : "") + rideSpeed(difference))
+                    LabeledContent("Observed difference", value: (difference > 0 ? "+" : "") + rideSpeed(difference, unit))
                 }
                 LabeledContent("Moving GPS time during song", value: rideSeconds(comparison.movingSecondsDuringSong))
                 LabeledContent("Moving GPS time elsewhere", value: rideSeconds(comparison.movingSecondsElsewhere))
@@ -298,6 +300,7 @@ private struct RideSongView: View {
 }
 
 private struct RoadComparisonView: View {
+    @Environment(\.distanceUnit) private var unit
     let trackID: UUID
     let rides: [MotorcycleRide]
     let plays: [ListeningPlay]
@@ -309,7 +312,7 @@ private struct RoadComparisonView: View {
             if let comparison, !comparison.rides.isEmpty {
                 List {
                     Section("Matched roads") {
-                        LabeledContent("Typical speed difference", value: signedRideSpeed(comparison.typicalDifference))
+                        LabeledContent("Typical speed difference", value: signedRideSpeed(comparison.typicalDifference, unit))
                         LabeledContent("Rides with this song", value: comparison.rides.count.formatted())
                         LabeledContent("Reference rides", value: comparison.referenceRideCount.formatted())
                         LabeledContent("Matched moving GPS time", value: rideSeconds(comparison.matchedSeconds))
@@ -318,9 +321,9 @@ private struct RoadComparisonView: View {
                     }
                     ForEach(comparison.rides) { match in
                         Section(match.startedAt.formatted(date: .abbreviated, time: .shortened)) {
-                            LabeledContent("During this song", value: rideSpeed(match.songSpeed))
-                            LabeledContent("Reference speed", value: rideSpeed(match.referenceSpeed))
-                            LabeledContent("Difference", value: signedRideSpeed(match.difference))
+                            LabeledContent("During this song", value: rideSpeed(match.songSpeed, unit))
+                            LabeledContent("Reference speed", value: rideSpeed(match.referenceSpeed, unit))
+                            LabeledContent("Difference", value: signedRideSpeed(match.difference, unit))
                             LabeledContent("Matched GPS time", value: rideSeconds(match.matchedSeconds))
                         }
                     }

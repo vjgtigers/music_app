@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct RideReplayView: View {
+    @Environment(\.distanceUnit) private var unit
     let timeline: RideReplay
     let isDemo: Bool
     @State private var offset = 0.0
@@ -43,7 +44,7 @@ struct RideReplayView: View {
                         .frame(maxWidth: 160)
                     }
                     LabeledContent("Time into ride", value: playbackTime(offset) + " / " + playbackTime(timeline.duration))
-                    LabeledContent("GPS speed", value: rideSpeed(location?.speed))
+                    LabeledContent("GPS speed", value: rideSpeed(location?.speed, unit))
                     LabeledContent("Acceleration", value: replayAcceleration(timeline.acceleration(at: offset)))
                     if let song {
                         LabeledContent("Playing", value: timeline.tracks[song.trackID]?.title ?? "Unknown track")
@@ -99,6 +100,7 @@ struct RideReplayView: View {
 }
 
 private struct ReplaySpeedChart: View {
+    @Environment(\.distanceUnit) private var unit
     let runs: [[ReplaySpeedPoint]]
     let duration: TimeInterval
     let offset: TimeInterval
@@ -106,7 +108,7 @@ private struct ReplaySpeedChart: View {
     var body: some View {
         let peak = runs.joined().map(\.speed).max() ?? 0
         VStack(alignment: .leading, spacing: 4) {
-            Text("GPS speed · up to \(rideSpeed(peak))").font(.caption).foregroundStyle(.secondary)
+            Text("GPS speed · up to \(rideSpeed(peak, unit))").font(.caption).foregroundStyle(.secondary)
             Canvas { context, size in
                 let maxTime = max(0.001, duration)
                 let maxSpeed = max(1, peak)

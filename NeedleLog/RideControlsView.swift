@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Very large playback buttons and the ride's speed, for a phone on the bike's mount and gloved hands.
 struct RideControlsView: View {
+    @Environment(\.distanceUnit) private var unit
     @ObservedObject var player: PlaybackController
     @ObservedObject var recorder: RideRecorder
     @ObservedObject var library: MusicLibrary
@@ -74,12 +75,12 @@ struct RideControlsView: View {
         if let ride = recorder.activeRide {
             VStack(spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(ride.points.last?.usableSpeed.map { Int(($0 * 3_600 / 1_609.344).rounded()).formatted() } ?? "–")
+                    Text(ride.points.last?.usableSpeed.map { Int(unit.speed($0).rounded()).formatted() } ?? "–")
                         .font(.system(size: 88, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                    Text("mph").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(unit.speedSymbol).font(.title2.weight(.semibold)).foregroundStyle(.secondary)
                 }
-                Text("\(rideDistance(ride.distance)) · \(playbackTime(ride.movingTime)) moving")
+                Text("\(rideDistance(ride.distance, unit)) · \(playbackTime(ride.movingTime)) moving")
                     .font(.title3)
                     .foregroundStyle(.secondary)
                 TimelineView(.periodic(from: .now, by: 1)) { context in

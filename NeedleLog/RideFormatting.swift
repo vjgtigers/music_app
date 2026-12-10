@@ -4,13 +4,25 @@ func rideSeconds(_ seconds: TimeInterval) -> String {
     seconds >= 60 ? playbackTime(seconds) : seconds.formatted(.number.precision(.fractionLength(1))) + " s"
 }
 
-func rideDistance(_ meters: Double) -> String {
-    (meters / 1_609.344).formatted(.number.precision(.fractionLength(2))) + " mi"
+extension EnvironmentValues {
+    /// The units rides are shown in, chosen in Settings › Appearance.
+    var distanceUnit: DistanceUnit {
+        get { self[DistanceUnitKey.self] }
+        set { self[DistanceUnitKey.self] = newValue }
+    }
 }
 
-func rideSpeed(_ metersPerSecond: Double?) -> String {
+private struct DistanceUnitKey: EnvironmentKey {
+    static var defaultValue: DistanceUnit { .regionDefault }
+}
+
+func rideDistance(_ meters: Double, _ unit: DistanceUnit) -> String {
+    unit.distanceText(meters)
+}
+
+func rideSpeed(_ metersPerSecond: Double?, _ unit: DistanceUnit) -> String {
     guard let metersPerSecond else { return "Unavailable" }
-    return (metersPerSecond * 3_600 / 1_609.344).formatted(.number.precision(.fractionLength(1))) + " mph"
+    return unit.speedText(metersPerSecond)
 }
 
 let rideAccelerationNote = "Worked out from GPS speed changes over about 3 seconds, so short, sharp stops read "
@@ -33,13 +45,9 @@ func replayAcceleration(_ metersPerSecondSquared: Double?) -> String {
     return (metersPerSecondSquared < 0 ? "Braking " : "Speeding up ") + rideAcceleration(metersPerSecondSquared)
 }
 
-/// From meters per second.
-func mph(_ metersPerSecond: Double) -> Double {
-    metersPerSecond * 3_600 / 1_609.344
-}
-
-func rideFeet(_ feet: Double) -> String {
-    feet.formatted(.number.precision(.fractionLength(0))) + " ft"
+/// An elevation or climb in feet or meters, from meters.
+func rideHeight(_ meters: Double, _ unit: DistanceUnit) -> String {
+    unit.heightText(meters)
 }
 
 /// A lean as a positive number of degrees.
@@ -90,7 +98,7 @@ func rideTimes(_ count: Int) -> String {
     }
 }
 
-func signedRideSpeed(_ speed: Double?) -> String {
+func signedRideSpeed(_ speed: Double?, _ unit: DistanceUnit) -> String {
     guard let speed else { return "Unavailable" }
-    return (speed > 0 ? "+" : "") + rideSpeed(speed)
+    return (speed > 0 ? "+" : "") + rideSpeed(speed, unit)
 }

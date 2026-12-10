@@ -8,6 +8,7 @@ enum MoreRideGraphs {
 }
 
 struct RidesView: View {
+    @Environment(\.distanceUnit) private var unit
     @ObservedObject var recorder: RideRecorder
     @ObservedObject var library: MusicLibrary
     let player: PlaybackController
@@ -21,7 +22,7 @@ struct RidesView: View {
     @AppStorage(RideRecorder.opensRideControlsKey) private var opensRideControlsOnStart = false
     @AppStorage(RideRecorder.startsMusicKey) private var startsMusic = false
     @AppStorage(RideRecorder.pausesMusicKey) private var pausesMusic = false
-    @AppStorage(RideRecorder.announcedMilesKey) private var announcedMiles = 0
+    @AppStorage(RideRecorder.announcedDistanceKey) private var announcedDistance = 0
 
     var body: some View {
         NavigationStack {
@@ -42,13 +43,13 @@ struct RidesView: View {
                                 }
                             }
                         }
-                        LabeledContent("Distance", value: rideDistance(ride.distance))
+                        LabeledContent("Distance", value: rideDistance(ride.distance, unit))
                         LabeledContent("Moving time", value: playbackTime(ride.movingTime))
                         if ride.points.isEmpty {
                             Text("Waiting for GPS…").foregroundStyle(.secondary)
                         } else {
-                            LabeledContent("Current GPS speed", value: rideSpeed(ride.points.last?.usableSpeed))
-                            LabeledContent("Top GPS speed", value: rideSpeed(ride.topSpeed))
+                            LabeledContent("Current GPS speed", value: rideSpeed(ride.points.last?.usableSpeed, unit))
+                            LabeledContent("Top GPS speed", value: rideSpeed(ride.topSpeed, unit))
                         }
                         Button("Finish Ride", role: .destructive) { confirmsFinish = true }
                             .confirmationDialog("Finish this ride?", isPresented: $confirmsFinish, titleVisibility: .visible) {
@@ -102,7 +103,7 @@ struct RidesView: View {
                                 Label("Export all routes (GPX)", systemImage: "square.and.arrow.up.on.square")
                             }
                         }
-                        ShareLink(item: RideSummaryCSVFile(rides: recorder.rides),
+                        ShareLink(item: RideSummaryCSVFile(rides: recorder.rides, unit: unit),
                                   preview: SharePreview("Ride summaries (CSV)", image: Image(systemName: "tablecells"))) {
                             Label("Export ride summaries (CSV)", systemImage: "tablecells")
                         }
@@ -128,7 +129,7 @@ struct RidesView: View {
                         HStack {
                             Text(month.title)
                             Spacer()
-                            Text(rideDistance(month.distance))
+                            Text(rideDistance(month.distance, unit))
                         }
                     }
                 }
@@ -212,15 +213,15 @@ struct RidesView: View {
                     Text("Announce Songs While Recording")
                     Text("Reads out each new song’s title and artist, with the music lowered for a moment.")
                 }
-                Picker(selection: $announcedMiles) {
+                Picker(selection: $announcedDistance) {
                     Text("Off").tag(0)
-                    Text("Every Mile").tag(1)
-                    ForEach([5, 10, 25], id: \.self) { miles in
-                        Text("Every \(miles) Miles").tag(miles)
+                    Text("Every \(unit == .miles ? "Mile" : "Kilometer")").tag(1)
+                    ForEach([5, 10, 25], id: \.self) { count in
+                        Text("Every \(count) \(unit.rawValue)").tag(count)
                     }
                 } label: {
                     Text("Announce Distance")
-                    Text("Reads out the distance and time as you pass each step, such as “5 miles in 12 minutes.”")
+                    Text("Reads out the distance and time as you pass each step, such as “5 \(unit.spokenPluralName) in 12 minutes.”")
                 }
             }
         }
@@ -247,7 +248,7 @@ struct RidesView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(ride.name ?? ride.startedAt.formatted(date: .abbreviated, time: .shortened))
                     let date = ride.name == nil ? "" : ride.startedAt.formatted(date: .abbreviated, time: .omitted) + " · "
-                    Text(date + "\(rideDistance(ride.distance)) · \(playbackTime(ride.elapsed(through: ride.lastRecordedAt)))")
+                    Text(date + "\(rideDistance(ride.distance, unit)) · \(playbackTime(ride.elapsed(through: ride.lastRecordedAt)))")
                         .font(.subheadline).foregroundStyle(.secondary)
                     if ride.endedAt == nil { Text("Incomplete").font(.caption).foregroundStyle(.secondary) }
                 }
@@ -261,6 +262,7 @@ struct RidesView: View {
 
 /// The saved rides a song played on, opened from Song Details.
 struct SongRidesView: View {
+    @Environment(\.distanceUnit) private var unit
     let rides: [MotorcycleRide]
     let allRides: [MotorcycleRide]
     let history: LibrarySnapshot
@@ -271,7 +273,7 @@ struct SongRidesView: View {
                 RideDetailView(ride: ride, rides: allRides, history: history)
             } label: {
                 LabeledContent(ride.name ?? ride.startedAt.formatted(date: .abbreviated, time: .shortened),
-                               value: rideDistance(ride.distance))
+                               value: rideDistance(ride.distance, unit))
             }
         }
         .navigationTitle("Rides")

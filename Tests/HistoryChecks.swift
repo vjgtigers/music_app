@@ -393,13 +393,17 @@ struct HistoryChecks {
         }
         ride.endedAt = start.addingTimeInterval(30)
         ride.name = #"=Quote "run""#
-        let csv = String(decoding: MotorcycleRide.summaryCSV([ride]), as: UTF8.self)
+        let csv = String(decoding: MotorcycleRide.summaryCSV([ride], in: .miles), as: UTF8.self)
         let lines = csv.components(separatedBy: "\r\n")
         precondition(lines.count == 3 && lines[2].isEmpty && lines[0].hasPrefix("ride_id,name,started_at_utc,"),
                      "Write a header and one row per ride")
         let expected = ride.id.uuidString
             + #","'=Quote ""run""",2023-11-14T22:13:20Z,2023-11-14T22:13:50Z,0.14,30,20,24.9,24.6,3"#
         precondition(lines[1] == expected, "Write a ride's name safely, its times in UTC, and its distance and speeds in miles")
+        let metric = String(decoding: MotorcycleRide.summaryCSV([ride], in: .kilometers), as: UTF8.self).components(separatedBy: "\r\n")
+        precondition(metric[0].contains(",distance_km,") && metric[0].contains(",average_moving_kmh,top_gps_kmh,")
+                     && metric[1].hasSuffix(",0.22,30,20,40.0,39.6,3"),
+                     "Name the columns for kilometers, and write the distance and speeds in them")
     }
 
     private static func checkRouteRuns() {
@@ -429,22 +433,26 @@ struct HistoryChecks {
     private static func checkSpokenRideStatus() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         var ride = MotorcycleRide(startedAt: start)
-        precondition(ride.spokenStatus(at: start.addingTimeInterval(5)) == "0.0 miles in under a minute. Waiting for GPS.",
+        precondition(ride.spokenStatus(at: start.addingTimeInterval(5), in: .miles) == "0.0 miles in under a minute. Waiting for GPS.",
                      "Say the ride is waiting for GPS before its first fix")
         for (seconds, latitude) in [(0.0, 40.0), (10.0, 40.001), (20.0, 40.002)] {
             ride.append(RidePoint(time: start.addingTimeInterval(seconds), latitude: latitude, longitude: -75,
                                   horizontalAccuracy: 4, speed: 11, altitude: nil))
         }
-        precondition(ride.spokenStatus(at: start.addingTimeInterval(25)) == "0.1 miles in under a minute. Top speed 25 miles per hour.",
+        precondition(ride.spokenStatus(at: start.addingTimeInterval(25), in: .miles) == "0.1 miles in under a minute. Top speed 25 miles per hour.",
                      "Say the distance, time and top speed in words")
-        precondition(ride.spokenStatus(at: start.addingTimeInterval(3_920))
+        precondition(ride.spokenStatus(at: start.addingTimeInterval(3_920), in: .miles)
                      == "0.1 miles in 1 hour 5 minutes. Top speed 25 miles per hour. No GPS fix for 1 hour 5 minutes.",
                      "Say hours and minutes, and how long the GPS has been silent")
-        precondition(ride.spokenMilestone(miles: 1, at: start.addingTimeInterval(130)) == "1 mile in 2 minutes."
-                     && ride.spokenMilestone(miles: 10, at: start.addingTimeInterval(7_200)) == "10 miles in 2 hours.",
+        precondition(ride.spokenMilestone(1, .miles, at: start.addingTimeInterval(130)) == "1 mile in 2 minutes."
+                     && ride.spokenMilestone(10, .miles, at: start.addingTimeInterval(7_200)) == "10 miles in 2 hours."
+                     && ride.spokenMilestone(1, .kilometers, at: start.addingTimeInterval(130)) == "1 kilometer in 2 minutes.",
                      "Say a distance passed and the time it took")
+        precondition(ride.spokenStatus(at: start.addingTimeInterval(25), in: .kilometers)
+                     == "0.2 kilometers in under a minute. Top speed 40 kilometers per hour.",
+                     "Say the distance and top speed in kilometers when they're chosen")
         ride.endedAt = start.addingTimeInterval(130)
-        precondition(ride.spokenSummary(at: start.addingTimeInterval(9_999)) == "0.1 miles in 2 minutes. Top speed 25 miles per hour.",
+        precondition(ride.spokenSummary(at: start.addingTimeInterval(9_999), in: .miles) == "0.1 miles in 2 minutes. Top speed 25 miles per hour.",
                      "Sum up a finished ride up to when it finished")
     }
 

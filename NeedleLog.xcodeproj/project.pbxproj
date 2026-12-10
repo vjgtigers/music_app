@@ -41,6 +41,8 @@
 		A10000000000000000000223 /* PlaylistsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000124 /* PlaylistsView.swift */; };
 		A10000000000000000000224 /* TrackArtworkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000125 /* TrackArtworkStore.swift */; };
 		A10000000000000000000225 /* RideActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000126 /* RideActivityAttributes.swift */; };
+		A10000000000000000000239 /* DistanceUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000140 /* DistanceUnit.swift */; };
+		A10000000000000000000240 /* DistanceUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000140 /* DistanceUnit.swift */; };
 		A10000000000000000000226 /* RideActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000127 /* RideActivityController.swift */; };
 		A10000000000000000000227 /* RideActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000126 /* RideActivityAttributes.swift */; };
 		A10000000000000000000228 /* NeedleLogWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000128 /* NeedleLogWidgets.swift */; };
@@ -107,6 +109,7 @@
 		A10000000000000000000124 /* PlaylistsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistsView.swift; sourceTree = "<group>"; };
 		A10000000000000000000125 /* TrackArtworkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackArtworkStore.swift; sourceTree = "<group>"; };
 		A10000000000000000000126 /* RideActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideActivityAttributes.swift; sourceTree = "<group>"; };
+		A10000000000000000000140 /* DistanceUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistanceUnit.swift; sourceTree = "<group>"; };
 		A10000000000000000000127 /* RideActivityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideActivityController.swift; sourceTree = "<group>"; };
 		A10000000000000000000128 /* NeedleLogWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeedleLogWidgets.swift; sourceTree = "<group>"; };
 		A10000000000000000000129 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -171,6 +174,7 @@
 				A10000000000000000000121 /* RoadComparison.swift */,
 				A10000000000000000000122 /* RideDemo.swift */,
 				A10000000000000000000123 /* RideReplay.swift */,
+				A10000000000000000000140 /* DistanceUnit.swift */,
 				A10000000000000000000126 /* RideActivityAttributes.swift */,
 				A10000000000000000000127 /* RideActivityController.swift */,
 				A10000000000000000000115 /* DriveView.swift */,
@@ -339,6 +343,7 @@
 				A10000000000000000000222 /* RideReplay.swift in Sources */,
 				A10000000000000000000225 /* RideActivityAttributes.swift in Sources */,
 				A10000000000000000000226 /* RideActivityController.swift in Sources */,
+				A10000000000000000000239 /* DistanceUnit.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -348,6 +353,7 @@
 			files = (
 				A10000000000000000000228 /* NeedleLogWidgets.swift in Sources */,
 				A10000000000000000000227 /* RideActivityAttributes.swift in Sources */,
+				A10000000000000000000240 /* DistanceUnit.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

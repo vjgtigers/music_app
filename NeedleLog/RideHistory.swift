@@ -594,8 +594,8 @@ extension MotorcycleRide {
         return Data(lines.joined(separator: "\n").utf8)
     }
 
-    /// One row per ride, for a spreadsheet: when it was, its name, and its distance, times and speeds.
-    static func summaryCSV(_ rides: [MotorcycleRide]) -> Data {
+    /// One row per ride, for a spreadsheet: when it was, its name, and its distance, times and speeds in `unit`.
+    static func summaryCSV(_ rides: [MotorcycleRide], in unit: DistanceUnit) -> Data {
         let timestamp = ISO8601DateFormatter()
         timestamp.formatOptions = [.withInternetDateTime]
         timestamp.timeZone = TimeZone(secondsFromGMT: 0)
@@ -603,20 +603,20 @@ extension MotorcycleRide {
             guard let value, value.isFinite else { return "" }
             return String(format: "%.\(places)f", locale: Locale(identifier: "en_US_POSIX"), value)
         }
-        let milesPerMeter = 1 / 1_609.344, mphPerMeterPerSecond = 3_600 / 1_609.344
-        var lines = ["ride_id,name,started_at_utc,ended_at_utc,distance_miles,elapsed_seconds,moving_seconds,"
-                     + "average_moving_mph,top_gps_mph,gps_fixes"]
+        let distanceName = unit == .miles ? "miles" : "km", speedName = unit == .miles ? "mph" : "kmh"
+        var lines = ["ride_id,name,started_at_utc,ended_at_utc,distance_\(distanceName),elapsed_seconds,moving_seconds,"
+                     + "average_moving_\(speedName),top_gps_\(speedName),gps_fixes"]
         for ride in rides {
             lines.append([
                 ride.id.uuidString,
                 csvCell(ride.name ?? ""),
                 timestamp.string(from: ride.startedAt),
                 ride.endedAt.map(timestamp.string) ?? "",
-                number(ride.distance * milesPerMeter, places: 2),
+                number(unit.distance(ride.distance), places: 2),
                 number(ride.elapsed(through: ride.lastRecordedAt), places: 0),
                 number(ride.movingTime, places: 0),
-                number(ride.averageMovingSpeed.map { $0 * mphPerMeterPerSecond }, places: 1),
-                number(ride.topSpeed.map { $0 * mphPerMeterPerSecond }, places: 1),
+                number(ride.averageMovingSpeed.map(unit.speed), places: 1),
+                number(ride.topSpeed.map(unit.speed), places: 1),
                 String(ride.points.count),
             ].joined(separator: ","))
         }
@@ -631,8 +631,8 @@ extension MotorcycleRide {
 
     /// Sentences for Siri to read aloud about a ride being recorded, such as
     /// "12.3 miles in 1 hour 5 minutes. Top speed 61 miles per hour."
-    func spokenStatus(at date: Date) -> String {
-        var sentences = [spokenSummary(at: date)]
+    func spokenStatus(at date: Date, in unit: DistanceUnit) -> String {
+        var sentences = [spokenSummary(at: date, in: unit)]
         if let last = points.last {
             // As on the Rides screen, a long silence means the GPS signal is weak or lost.
             let silence = date.timeIntervalSince(last.time)
@@ -644,20 +644,19 @@ extension MotorcycleRide {
     }
 
     /// The distance, time and top speed in words, such as "12.3 miles in 1 hour 5 minutes. Top speed 61 miles per hour."
-    func spokenSummary(at date: Date) -> String {
-        let miles = distance / 1_609.344
-        var sentences = [miles.formatted(.number.precision(.fractionLength(1))) + " miles in "
-                         + Self.spokenDuration(elapsed(through: date)) + "."]
+    func spokenSummary(at date: Date, in unit: DistanceUnit) -> String {
+        var sentences = [unit.distance(distance).formatted(.number.precision(.fractionLength(1))) + " "
+                         + unit.spokenPluralName + " in " + Self.spokenDuration(elapsed(through: date)) + "."]
         if let topSpeed {
-            sentences.append("Top speed " + (topSpeed * 3_600 / 1_609.344).formatted(.number.precision(.fractionLength(0)))
-                             + " miles per hour.")
+            sentences.append("Top speed " + unit.speed(topSpeed).formatted(.number.precision(.fractionLength(0)))
+                             + " " + unit.spokenSpeedName + ".")
         }
         return sentences.joined(separator: " ")
     }
 
     /// What's read out as a ride passes a distance, such as "5 miles in 12 minutes."
-    func spokenMilestone(miles: Int, at date: Date) -> String {
-        "\(miles) \(miles == 1 ? "mile" : "miles") in " + Self.spokenDuration(elapsed(through: date)) + "."
+    func spokenMilestone(_ count: Int, _ unit: DistanceUnit, at date: Date) -> String {
+        "\(count) \(unit.spokenName(count: count)) in " + Self.spokenDuration(elapsed(through: date)) + "."
     }
 
     /// "under a minute", "1 minute", "2 hours 5 minutes".

@@ -112,13 +112,15 @@ private struct RideActivityText {
     var isFinished: Bool { state.endedAt != nil }
 
     func distance(places: Int) -> String {
-        (state.distance / 1_609.344).formatted(.number.precision(.fractionLength(places))) + " mi"
+        state.unit.distanceText(state.distance, places: places)
     }
 
     /// The current GPS speed while it's fresh; otherwise, and once the ride is saved, the top speed.
     var speed: String {
-        if !isFinished, !context.isStale, state.lastFixAt != nil, let speed = state.speed { return Self.mph(speed) }
-        return state.topSpeed.map { "Top " + Self.mph($0) } ?? ""
+        if !isFinished, !context.isStale, state.lastFixAt != nil, let speed = state.speed {
+            return state.unit.speedText(speed, places: 0)
+        }
+        return state.topSpeed.map { "Top " + state.unit.speedText($0, places: 0) } ?? ""
     }
 
     /// The time since the ride started. While recording, it counts up on its own between the app's updates.
@@ -154,10 +156,6 @@ private struct RideActivityText {
         Image(systemName: isFinished ? "checkmark.circle.fill" : "record.circle")
             .foregroundStyle(isFinished ? .green : .red)
             .accessibilityLabel(isFinished ? "Ride saved" : "Recording ride")
-    }
-
-    private static func mph(_ metersPerSecond: Double) -> String {
-        (metersPerSecond * 3_600 / 1_609.344).formatted(.number.precision(.fractionLength(0))) + " mph"
     }
 
     /// Hours, minutes and seconds, such as 1:05:23, or minutes and seconds under an hour, as in the app.

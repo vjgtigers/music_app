@@ -6,6 +6,8 @@ struct SpeedSongsChart: View {
     let data: RideGraphData
     @State private var selectedMinute: Double?
 
+    private var unit: DistanceUnit { data.unit }
+
     var body: some View {
         let peak = data.speedPoints.map(\.value).max() ?? 0
         let top = max(10, (peak / 10).rounded(.up) * 10)
@@ -16,13 +18,13 @@ struct SpeedSongsChart: View {
                         .foregroundStyle(Color.teal.opacity(span.shaded ? 0.35 : 0.15))
                 }
                 ForEach(data.speedPoints) { point in
-                    LineMark(x: .value("Minutes", point.minutes), y: .value("mph", point.value),
+                    LineMark(x: .value("Minutes", point.minutes), y: .value(unit.speedSymbol, point.value),
                              series: .value("Run", point.run))
                         .foregroundStyle(Color.primary)
                         .lineStyle(StrokeStyle(lineWidth: 1.5))
                 }
                 ForEach(data.songMarkers) { action in
-                    PointMark(x: .value("Minutes", action.offset / 60), y: .value("mph", 0.0))
+                    PointMark(x: .value("Minutes", action.offset / 60), y: .value(unit.speedSymbol, 0.0))
                         .foregroundStyle(by: .value("Action", action.title))
                         .symbolSize(40)
                 }
@@ -35,7 +37,7 @@ struct SpeedSongsChart: View {
             .chartXScale(domain: 0...data.durationMinutes)
             .chartYScale(domain: 0...top)
             .chartXAxisLabel("Minutes into the ride")
-            .chartYAxisLabel("mph")
+            .chartYAxisLabel(unit.speedSymbol)
             .chartOverlay { proxy in
                 GeometryReader { geometry in
                     Rectangle()
@@ -47,7 +49,7 @@ struct SpeedSongsChart: View {
             .frame(height: 240)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Speed through the ride, with the songs that played")
-            .accessibilityValue("Top speed \(Int(peak.rounded())) mph, \(data.songs.count) songs")
+            .accessibilityValue("Top speed \(Int(peak.rounded())) \(unit.speedSymbol), \(data.songs.count) songs")
 
             Text(selection)
                 .font(.caption)
@@ -59,7 +61,7 @@ struct SpeedSongsChart: View {
     private var selection: String {
         guard let selectedMinute else { return "Tap the graph to see the song and speed at that moment." }
         let offset = selectedMinute * 60
-        let speed = data.replay.location(at: offset)?.speed.map { rideSpeed($0) } ?? "No GPS speed"
+        let speed = data.replay.location(at: offset)?.speed.map { rideSpeed($0, unit) } ?? "No GPS speed"
         let song = data.replay.song(at: offset).map { data.replay.tracks[$0.trackID]?.title ?? "Unknown track" } ?? "No music"
         return "\(playbackTime(offset)) into the ride · \(speed) · \(song)"
     }
@@ -170,22 +172,23 @@ struct ColorScaleLegend: View {
 
 struct SpeedBandChart: View {
     let bands: [RideGraphData.SpeedBand]
+    let unit: DistanceUnit
 
     var body: some View {
         Chart(bands) { band in
-            BarMark(x: .value("mph", band.id), y: .value("Minutes", band.seconds / 60))
+            BarMark(x: .value(unit.speedSymbol, band.id), y: .value("Minutes", band.seconds / 60))
                 .foregroundStyle(Color.teal)
                 .annotation(position: .top) {
                     Text(playbackTime(band.seconds)).font(.caption2).foregroundStyle(.secondary)
                 }
         }
-        .chartXAxisLabel("mph")
+        .chartXAxisLabel(unit.speedSymbol)
         .chartYAxisLabel("Minutes")
         .frame(height: 200)
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Time at each speed")
-        .accessibilityValue(bands.map { "\($0.id) mph, \(playbackTime($0.seconds))" }.joined(separator: "; "))
+        .accessibilityValue(bands.map { "\($0.id) \(unit.speedSymbol), \(playbackTime($0.seconds))" }.joined(separator: "; "))
     }
 }
 
@@ -269,13 +272,14 @@ struct ElevationChart: View {
 
     var body: some View {
         Chart(data.elevation) { point in
-            LineMark(x: .value("Minutes", point.minutes), y: .value("Feet", point.value), series: .value("Run", point.run))
+            LineMark(x: .value("Minutes", point.minutes), y: .value(data.unit.heightName, data.unit.height(point.value)),
+                     series: .value("Run", point.run))
                 .foregroundStyle(Color.green)
         }
         .chartYScale(domain: .automatic(includesZero: false))
         .chartXScale(domain: 0...data.durationMinutes)
         .chartXAxisLabel("Minutes into the ride")
-        .chartYAxisLabel("Feet")
+        .chartYAxisLabel(data.unit.heightName)
         .frame(height: 200)
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)

@@ -61,22 +61,24 @@ final class RideActivityController {
         let player = PlaybackController.current
         return .init(distance: ride.distance, speed: ride.points.last?.usableSpeed, topSpeed: ride.topSpeed,
                      lastFixAt: ride.points.last?.time, song: player?.isPlaying == true ? player?.currentTrack?.title : nil,
-                     endedAt: ride.endedAt)
+                     endedAt: ride.endedAt, unit: .current)
     }
 
     private static func content(_ state: RideActivityAttributes.ContentState) -> ActivityContent<RideActivityAttributes.ContentState> {
         ActivityContent(state: state, staleDate: .now + staleAfter)
     }
 
-    /// Whether two states would look alike: the same distance to a hundredth of a mile, speed to the mile per hour,
+    /// Whether two states would look alike: the same units, distance to a hundredth, speed to the whole number,
     /// song, and GPS state.
     private static func looksTheSame(_ state: RideActivityAttributes.ContentState,
                                      _ other: RideActivityAttributes.ContentState?) -> Bool {
         guard let other else { return false }
-        func miles(_ meters: Double) -> Int { Int((meters / 1_609.344 * 100).rounded()) }
-        func mph(_ metersPerSecond: Double?) -> Int? { metersPerSecond.map { Int(($0 * 3_600 / 1_609.344).rounded()) } }
-        return miles(state.distance) == miles(other.distance) && mph(state.speed) == mph(other.speed)
-            && mph(state.topSpeed) == mph(other.topSpeed) && state.song == other.song
+        let unit = state.unit
+        func distance(_ meters: Double) -> Int { Int((unit.distance(meters) * 100).rounded()) }
+        func speed(_ metersPerSecond: Double?) -> Int? { metersPerSecond.map { Int(unit.speed($0).rounded()) } }
+        return unit == other.unit && distance(state.distance) == distance(other.distance)
+            && speed(state.speed) == speed(other.speed) && speed(state.topSpeed) == speed(other.topSpeed)
+            && state.song == other.song
             && (state.lastFixAt == nil) == (other.lastFixAt == nil)
     }
 }

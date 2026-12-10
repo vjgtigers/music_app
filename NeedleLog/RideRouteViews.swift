@@ -4,6 +4,7 @@ import SwiftUI
 /// The ride's route on a map, with where it started and finished. It opens as a sheet so the mini-player and tab bar
 /// don't cover the map's controls.
 struct RideMapSheet: View {
+    @Environment(\.distanceUnit) private var unit
     let ride: MotorcycleRide
     let title: String
     /// A graph's measure to color the route by, with its legend and markers. Without one, the plain route shows.
@@ -39,7 +40,7 @@ struct RideMapSheet: View {
                 // Where the ride's top GPS speed was measured, on the plain route.
                 if overlay == nil, let topSpeed = ride.topSpeed, topSpeed > 0,
                    let fastest = ride.points.first(where: { $0.speed == topSpeed }) {
-                    Marker(rideSpeed(topSpeed), systemImage: "gauge.with.needle", coordinate: Self.coordinate(fastest))
+                    Marker(rideSpeed(topSpeed, unit), systemImage: "gauge.with.needle", coordinate: Self.coordinate(fastest))
                         .tint(.orange)
                 }
             }

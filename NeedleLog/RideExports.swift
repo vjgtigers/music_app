@@ -23,13 +23,14 @@ struct RideGPXFile: Transferable {
 /// Every ride's date, name, distance, times and speeds as a .csv file for a spreadsheet, written when shared.
 struct RideSummaryCSVFile: Transferable {
     let rides: [MotorcycleRide]
+    let unit: DistanceUnit
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .commaSeparatedText) { file in
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent("Needle Log rides.csv")
-            try MotorcycleRide.summaryCSV(file.rides).write(to: url, options: .atomic)
+            try MotorcycleRide.summaryCSV(file.rides, in: file.unit).write(to: url, options: .atomic)
             return SentTransferredFile(url)
         }
     }
