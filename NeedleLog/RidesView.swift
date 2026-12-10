@@ -145,10 +145,12 @@ private struct RideDetailView: View {
         let music = ride.musicTracks(from: history.plays, through: ride.lastRecordedAt)
         let tracks = Dictionary(uniqueKeysWithValues: history.tracks.map { ($0.id, $0) })
         let acceleration = RideAcceleration(ride: ride).summary()
+        let replay = RideReplay(ride: ride, history: history)
+        let topSpeedTime = ride.points.max { ($0.usableSpeed ?? -1) < ($1.usableSpeed ?? -1) }?.time
         List {
             Section {
                 NavigationLink {
-                    RideReplayView(timeline: RideReplay(ride: ride, history: history), isDemo: isDemo)
+                    RideReplayView(timeline: replay, isDemo: isDemo)
                 } label: {
                     Label("Replay ride", systemImage: "play.circle")
                 }
@@ -187,7 +189,14 @@ private struct RideDetailView: View {
                 LabeledContent("Elapsed time", value: playbackTime(ride.elapsed(through: ride.lastRecordedAt)))
                 LabeledContent("Moving time", value: playbackTime(ride.movingTime))
                 LabeledContent("Average moving speed", value: rideSpeed(ride.averageMovingSpeed))
-                LabeledContent("Top GPS speed", value: rideSpeed(ride.topSpeed))
+                LabeledContent {
+                    Text(rideSpeed(ride.topSpeed))
+                } label: {
+                    Text("Top GPS speed")
+                    if ride.topSpeed != nil, let song = topSpeedTime.flatMap({ song(at: $0, in: replay) }) {
+                        Text("Playing \(song)")
+                    }
+                }
                 LabeledContent("GPS fixes", value: ride.points.count.formatted())
                 if ride.endedAt == nil { Text("Incomplete · through last GPS fix").foregroundStyle(.secondary) }
             }
@@ -196,8 +205,8 @@ private struct RideDetailView: View {
                     Text("Not enough GPS speed readings to measure acceleration on this ride.")
                         .foregroundStyle(.secondary)
                 } else {
-                    accelerationPeak("Hardest braking", acceleration.hardestBraking)
-                    accelerationPeak("Hardest acceleration", acceleration.hardestAcceleration)
+                    accelerationPeak("Hardest braking", acceleration.hardestBraking, replay: replay)
+                    accelerationPeak("Hardest acceleration", acceleration.hardestAcceleration, replay: replay)
                     LabeledContent("Hard braking", value: rideTimes(acceleration.hardBrakingCount))
                     LabeledContent("Hard acceleration", value: rideTimes(acceleration.hardAccelerationCount))
                 }
@@ -258,15 +267,21 @@ private struct RideDetailView: View {
     private var name: String? { savedName ?? ride.name }
 
     /// A hardest value, with when it happened so it can be found in the replay.
-    private func accelerationPeak(_ title: String, _ sample: RideAccelerationSample?) -> some View {
+    private func accelerationPeak(_ title: String, _ sample: RideAccelerationSample?, replay: RideReplay) -> some View {
         LabeledContent {
             Text(sample.map { rideAcceleration($0.acceleration) } ?? "None")
         } label: {
             Text(title)
             if let sample {
-                Text("\(playbackTime(sample.time.timeIntervalSince(ride.startedAt))) into the ride")
+                let playing = song(at: sample.time, in: replay).map { " · playing \($0)" } ?? ""
+                Text("\(playbackTime(sample.time.timeIntervalSince(ride.startedAt))) into the ride" + playing)
             }
         }
+    }
+
+    /// The title of the song that was playing at `time`, if one was.
+    private func song(at time: Date, in replay: RideReplay) -> String? {
+        replay.song(at: time.timeIntervalSince(ride.startedAt)).map { replay.tracks[$0.trackID]?.title ?? "Unknown track" }
     }
 }
 
