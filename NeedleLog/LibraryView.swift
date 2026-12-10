@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 private enum LibraryFolder: String, CaseIterable, Identifiable {
     case allSongs = "All Songs"
+    case artists = "Artists"
+    case albums = "Albums"
     case favorites = "Favorites"
     case recentlyPlayed = "Recently Played"
     case mostPlayed = "Most Played"
@@ -13,12 +15,30 @@ private enum LibraryFolder: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .allSongs: "music.note"
+        case .artists: "music.mic"
+        case .albums: "square.stack"
         case .favorites: "heart"
         case .recentlyPlayed: "clock"
         case .mostPlayed: "chart.bar"
         case .mostSkipped: "forward.end"
         }
     }
+}
+
+/// One artist's or one album's songs.
+private struct SongGroup: Hashable {
+    enum Kind: Hashable {
+        case artist, album
+
+        /// The song's artist or album, or nil when it has none.
+        func name(of track: Track) -> String? {
+            let name = (self == .artist ? track.artist : track.album)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return name?.isEmpty == false ? name : nil
+        }
+    }
+
+    let kind: Kind
+    let name: String
 }
 
 /// How All Songs and Favorites are ordered.
@@ -48,14 +68,86 @@ struct LibraryView: View {
             .navigationTitle("Library")
             .popsToRoot()
             .navigationDestination(for: LibraryFolder.self) { folder in
-                SongsFolderView(folder: folder, library: library, drive: drive, player: player)
+                switch folder {
+                case .artists: SongGroupsView(kind: .artist, library: library)
+                case .albums: SongGroupsView(kind: .album, library: library)
+                default: SongsFolderView(folder: folder, library: library, drive: drive, player: player)
+                }
+            }
+            .navigationDestination(for: SongGroup.self) { group in
+                SongsFolderView(folder: .allSongs, group: group, library: library, drive: drive, player: player)
             }
         }
     }
 }
 
+/// Every artist or album in the library, each leading to its songs.
+private struct SongGroupsView: View {
+    let kind: SongGroup.Kind
+    @ObservedObject var library: MusicLibrary
+    @State private var search = ""
+
+    private struct Entry {
+        let name: String
+        let songCount: Int
+        /// For an album, its artist, or "Various artists" when its songs have more than one.
+        let detail: String?
+    }
+
+    private var entries: [Entry] {
+        var counts: [String: Int] = [:]
+        var artists: [String: Set<String>] = [:]
+        for track in library.snapshot.tracks {
+            guard let name = kind.name(of: track) else { continue }
+            counts[name, default: 0] += 1
+            if kind == .album, let artist = SongGroup.Kind.artist.name(of: track) {
+                artists[name, default: []].insert(artist)
+            }
+        }
+        return counts.map { name, count in
+            let albumArtists = artists[name] ?? []
+            let detail = albumArtists.count > 1 ? "Various artists" : albumArtists.first
+            return Entry(name: name, songCount: count, detail: detail)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    var body: some View {
+        let all = entries
+        let shown = search.isEmpty ? all : all.filter { $0.name.localizedStandardContains(search) }
+        List(shown, id: \.name) { entry in
+            NavigationLink(value: SongGroup(kind: kind, name: entry.name)) {
+                LabeledContent {
+                    Text(SongCountFooter.text(for: entry.songCount))
+                } label: {
+                    Text(entry.name)
+                    if let detail = entry.detail { Text(detail) }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .overlay {
+            if all.isEmpty {
+                ContentUnavailableView(
+                    kind == .artist ? "No artists" : "No albums",
+                    systemImage: kind == .artist ? "music.mic" : "square.stack",
+                    description: Text(kind == .artist
+                                      ? "Songs with an artist in their details will be grouped here."
+                                      : "Songs with an album in their details will be grouped here.")
+                )
+            } else if shown.isEmpty {
+                ContentUnavailableView.search(text: search)
+            }
+        }
+        .navigationTitle(kind == .artist ? "Artists" : "Albums")
+        .searchable(text: $search, prompt: kind == .artist ? "Artists" : "Albums")
+    }
+}
+
 private struct SongsFolderView: View {
     let folder: LibraryFolder
+    /// Narrows All Songs to one artist or album.
+    var group: SongGroup? = nil
     @ObservedObject var library: MusicLibrary
     @ObservedObject var drive: GoogleDriveConnection
     let player: PlaybackController
@@ -116,6 +208,9 @@ private struct SongsFolderView: View {
         let tracks = library.snapshot.tracks
         switch folder {
         case .allSongs:
+            guard let group else { return tracks }
+            return tracks.filter { group.kind.name(of: $0) == group.name }
+        case .artists, .albums:
             return tracks
         case .favorites:
             let favorites = Set(library.snapshot.favoriteTrackIDs)
@@ -135,6 +230,13 @@ private struct SongsFolderView: View {
             search.isEmpty || [track.title, track.artist, track.album].compactMap { $0 }
                 .contains { $0.localizedStandardContains(search) }
         }
+        if let group {
+            // File names usually start with the track number, so they put an album in order.
+            let fields: [(Track) -> String?] = group.kind == .album
+                ? [{ $0.fileName }]
+                : [{ SongGroup.Kind.album.name(of: $0) }, { $0.fileName }]
+            return matching.sorted { Self.order($0, $1, by: fields) }
+        }
         // Recently Played and the ranked folders keep their order, so only the other folders can be sorted.
         guard isSortable else { return matching }
         let fields: [(Track) -> String?]
@@ -150,7 +252,7 @@ private struct SongsFolderView: View {
         return matching.sorted { Self.order($0, $1, by: fields) }
     }
 
-    private var isSortable: Bool { folder == .allSongs || folder == .favorites }
+    private var isSortable: Bool { group == nil && (folder == .allSongs || folder == .favorites) }
 
     /// Compares two songs field by field. A song missing a field, such as an artist, goes after those that have it.
     private static func order(_ first: Track, _ second: Track, by fields: [(Track) -> String?]) -> Bool {
@@ -187,7 +289,18 @@ private struct SongsFolderView: View {
 
     @ViewBuilder
     private var emptyFolderView: some View {
+        if group != nil {
+            ContentUnavailableView("No songs", systemImage: "music.note")
+        } else {
+            folderEmptyView
+        }
+    }
+
+    @ViewBuilder
+    private var folderEmptyView: some View {
         switch folder {
+        case .artists, .albums:
+            ContentUnavailableView("No songs", systemImage: "music.note")
         case .allSongs:
             ContentUnavailableView {
                 Label("Your library is empty", systemImage: "music.note.list")
@@ -249,7 +362,7 @@ private struct SongsFolderView: View {
                 ContentUnavailableView.search(text: search)
             }
         }
-        .navigationTitle(folder.rawValue)
+        .navigationTitle(group?.name ?? folder.rawValue)
         .searchable(text: $search, prompt: "Songs, artists, albums")
         .toolbar {
             if isSortable {
@@ -266,7 +379,7 @@ private struct SongsFolderView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                if folder != .allSongs {
+                if folder != .allSongs || group != nil {
                     EmptyView()
                 } else if library.isImporting {
                     ProgressView().accessibilityLabel("Importing music")

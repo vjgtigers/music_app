@@ -3,6 +3,7 @@
 Needle Log plays audio files from an offline library or Google Drive on iPhone. It keeps listening history on the device. A Google account is only needed to use the Drive tab.
 
 - Import multiple audio files through Files and search songs by title, artist, or album.
+- **Library → Artists** and **Albums** group songs by their details. An album's songs are ordered by file name, which usually starts with the track number.
 - In **Drive**, browse folders under My Drive and stream supported audio files in order. **Computers** at the top of My Drive opens folders that Google Drive for desktop backs up from a computer, and shortcuts open the folder or song they point to. Drive tracks start playing as the player receives and buffers audio. They don’t add a downloaded copy to the offline library.
 - Play, pause, seek, and move through the displayed list. Background audio and Lock Screen controls are configured in the iOS target.
 - A song's ⋯ menu in the Library, Drive and playlists has **Play Next** and **Add to Queue**. In the queue, it has **Remove from Queue**, and the ⋯ button at the top right shuffles or clears everything after the current song.
