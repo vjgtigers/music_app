@@ -113,7 +113,7 @@ struct RidesView: View {
                         Text("Saved rides will appear here.").foregroundStyle(.secondary)
                     } else {
                         NavigationLink {
-                            RideTotalsView(rides: recorder.rides, history: library.snapshot)
+                            RideTotalsView(rides: recorder.rides, history: library.snapshot, play: playSongs)
                         } label: {
                             Label("Totals across rides", systemImage: "chart.bar")
                         }
@@ -209,13 +209,16 @@ struct RidesView: View {
         }
     }
 
+    /// Plays songs from a ride page or Ride Totals, in the order given.
+    private func playSongs(_ tracks: [Track]) {
+        if let first = tracks.first { player.play(first, in: tracks) }
+    }
+
     private func rideRow(_ ride: MotorcycleRide) -> some View {
         NavigationLink {
             RideDetailView(ride: ride, rides: recorder.rides, history: library.snapshot,
                            rename: { name in recorder.rename(ride, to: name) },
-                           play: { tracks in
-                               if let first = tracks.first { player.play(first, in: tracks) }
-                           },
+                           play: playSongs,
                            delete: { recorder.delete(ride) })
             .equatable()
         } label: {
@@ -568,6 +571,7 @@ private struct RideMapSheet: View {
 private struct RideTotalsView: View {
     let rides: [MotorcycleRide]
     let history: LibrarySnapshot
+    var play: (([Track]) -> Void)? = nil
     @State private var songSpeeds: [RideSongSpeed]?
     /// Meters climbed across rides that saved elevation; nil until worked out, or when none did.
     @State private var totalClimb: Double?
@@ -587,7 +591,7 @@ private struct RideTotalsView: View {
                 LabeledContent("Average moving speed", value: rideSpeed(totals.averageMovingSpeed))
                 if let fastest = rides.filter({ $0.topSpeed != nil }).max(by: { $0.topSpeed ?? 0 < $1.topSpeed ?? 0 }) {
                     NavigationLink {
-                        RideDetailView(ride: fastest, rides: rides, history: history)
+                        RideDetailView(ride: fastest, rides: rides, history: history, play: play)
                     } label: {
                         LabeledContent {
                             Text(rideSpeed(fastest.topSpeed))
@@ -607,7 +611,7 @@ private struct RideTotalsView: View {
                 }
                 if let longest = totals.longestRide {
                     NavigationLink {
-                        RideDetailView(ride: longest, rides: rides, history: history)
+                        RideDetailView(ride: longest, rides: rides, history: history, play: play)
                     } label: {
                         LabeledContent {
                             Text(rideDistance(longest.distance))
@@ -640,12 +644,17 @@ private struct RideTotalsView: View {
                         Text("Songs show up here once one has played for a minute of moving time on your rides.")
                             .foregroundStyle(.secondary)
                     }
-                    let titles = Dictionary(history.tracks.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+                    let tracks = Dictionary(history.tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                    // The listed songs, fastest first, skipping any no longer in the library.
+                    let fastest = songSpeeds.prefix(Self.shownSongs).compactMap { tracks[$0.id] }
+                    if let play, !fastest.isEmpty {
+                        Button("Play These Songs", systemImage: "play.fill") { play(fastest) }
+                    }
                     ForEach(songSpeeds.prefix(Self.shownSongs)) { song in
                         LabeledContent {
                             Text(rideSpeed(song.averageSpeed))
                         } label: {
-                            Text(titles[song.id] ?? "Unknown track")
+                            Text(tracks[song.id]?.title ?? "Unknown track")
                             let rideCount = song.rideCount == 1 ? "1 ride" : "\(song.rideCount.formatted()) rides"
                             Text("\(rideCount) · \(playbackTime(song.movingSeconds)) moving")
                         }
