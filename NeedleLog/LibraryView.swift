@@ -9,6 +9,7 @@ private enum LibraryFolder: String, CaseIterable, Identifiable {
     case recentlyPlayed = "Recently Played"
     case mostPlayed = "Most Played"
     case mostSkipped = "Most Skipped"
+    case neverPlayed = "Never Played"
 
     var id: String { rawValue }
 
@@ -21,6 +22,7 @@ private enum LibraryFolder: String, CaseIterable, Identifiable {
         case .recentlyPlayed: "clock"
         case .mostPlayed: "chart.bar"
         case .mostSkipped: "forward.end"
+        case .neverPlayed: "sparkles"
         }
     }
 }
@@ -41,7 +43,7 @@ private struct SongGroup: Hashable {
     let name: String
 }
 
-/// How All Songs and Favorites are ordered.
+/// How All Songs, Favorites and Never Played are ordered.
 private enum LibrarySort: String, CaseIterable, Identifiable {
     case title = "Title"
     case artist = "Artist"
@@ -58,7 +60,7 @@ struct LibraryView: View {
     @ObservedObject var drive: GoogleDriveConnection
     let player: PlaybackController
 
-    /// How many songs, artists, albums and favorites there are. The history folders show none.
+    /// How many songs, artists, albums, favorites and unplayed songs there are. The ranked folders show none.
     private var folderCounts: [LibraryFolder: Int] {
         let tracks = library.snapshot.tracks
         let trackIDs = Set(tracks.map(\.id))
@@ -67,6 +69,7 @@ struct LibraryView: View {
             .artists: Set(tracks.compactMap { SongGroup.Kind.artist.name(of: $0) }).count,
             .albums: Set(tracks.compactMap { SongGroup.Kind.album.name(of: $0) }).count,
             .favorites: library.snapshot.favoriteTrackIDs.filter(trackIDs.contains).count,
+            .neverPlayed: trackIDs.subtracting(library.snapshot.plays.lazy.filter { $0.secondsListened > 0 }.map(\.trackID)).count,
         ]
     }
 
@@ -230,6 +233,9 @@ private struct SongsFolderView: View {
             return tracks.filter { group.kind.name(of: $0) == group.name }
         case .artists, .albums:
             return tracks
+        case .neverPlayed:
+            let played = Set(library.snapshot.plays.lazy.filter { $0.secondsListened > 0 }.map(\.trackID))
+            return tracks.filter { !played.contains($0.id) }
         case .favorites:
             let favorites = Set(library.snapshot.favoriteTrackIDs)
             return tracks.filter { favorites.contains($0.id) }
@@ -270,7 +276,7 @@ private struct SongsFolderView: View {
         return matching.sorted { Self.order($0, $1, by: fields) }
     }
 
-    private var isSortable: Bool { group == nil && (folder == .allSongs || folder == .favorites) }
+    private var isSortable: Bool { group == nil && [.allSongs, .favorites, .neverPlayed].contains(folder) }
 
     /// Compares two songs field by field. A song missing a field, such as an artist, goes after those that have it.
     private static func order(_ first: Track, _ second: Track, by fields: [(Track) -> String?]) -> Bool {
@@ -338,6 +344,10 @@ private struct SongsFolderView: View {
         case .mostPlayed:
             ContentUnavailableView("No plays yet", systemImage: "chart.bar",
                                    description: Text("Songs you play for 30 seconds or more will be ranked here."))
+        case .neverPlayed:
+            ContentUnavailableView(library.snapshot.tracks.isEmpty ? "No songs yet" : "Every song has been played",
+                                   systemImage: "sparkles",
+                                   description: Text("Songs you haven’t listened to yet will show up here."))
         case .mostSkipped:
             ContentUnavailableView("No skips yet", systemImage: "forward.end",
                                    description: Text("Songs you skip with Next before they’re mostly over will be ranked here."))
