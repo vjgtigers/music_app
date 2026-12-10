@@ -237,6 +237,17 @@ struct SongDetailsView: View {
                     LabeledContent("Rides it played on", value: rideCount.formatted())
                 }
             }
+            let recent = plays.compactMap { play in play.recordDate.map { (play, $0) } }
+                .sorted { $0.1 > $1.1 }
+                .prefix(Self.recentSessionCount)
+            if !recent.isEmpty {
+                Section("Recent sessions") {
+                    ForEach(recent, id: \.0.id) { play, date in
+                        LabeledContent(date.formatted(date: .abbreviated, time: .shortened),
+                                       value: Self.sessionSummary(play))
+                    }
+                }
+            }
             ListEndNote("A play counts once the song plays for 30 seconds or reaches its end. "
                         + "A skip is pressing Next before most of the song has played.")
         }
@@ -247,6 +258,14 @@ struct SongDetailsView: View {
                 Button("Done") { dismiss() }
             }
         }
+    }
+
+    private static let recentSessionCount = 5
+
+    /// How long a session played, and whether it finished or was skipped.
+    private static func sessionSummary(_ play: ListeningPlay) -> String {
+        let outcome = play.reachedEnd ? "Finished" : play.countsAsSkip ? "Skipped" : nil
+        return [playbackTime(play.secondsListened), outcome].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
