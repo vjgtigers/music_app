@@ -368,6 +368,8 @@ private struct SongsFolderView: View {
         let counts = rankCounts
         // Drive songs from an account that isn't signed in stay listed but can't be played.
         let queue = tracks.filter { $0.canPlay(inDriveAccount: drive.account?.id) }
+        // Every song in Favorites is one, so the heart is left off there.
+        let favorites = folder == .favorites ? [] : Set(library.snapshot.favoriteTrackIDs)
         List {
             if let issue = library.storageIssue {
                 Label(issue, systemImage: "exclamationmark.triangle")
@@ -383,7 +385,9 @@ private struct SongsFolderView: View {
                     Button {
                         player.play(track, in: queue)
                     } label: {
-                        SongListLabel(track: track, detail: canPlay ? countDetail(for: track, counts: counts) : "Sign in to this song’s Google account")
+                        SongListLabel(track: track,
+                                      detail: canPlay ? countDetail(for: track, counts: counts) : "Sign in to this song’s Google account",
+                                      isFavorite: favorites.contains(track.id))
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Plays this song")

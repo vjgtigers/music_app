@@ -77,29 +77,41 @@ struct SongListLabel: View {
     let key: TrackArtworkKey?
     let title: String
     let detail: String?
+    /// Shows a small heart after the title.
+    let isFavorite: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var titleSize = SongListLabel.titlePointSize
     @ScaledMetric(relativeTo: .caption) private var detailSize = SongListLabel.detailPointSize
 
-    init(key: TrackArtworkKey?, title: String, detail: String? = nil) {
+    init(key: TrackArtworkKey?, title: String, detail: String? = nil, isFavorite: Bool = false) {
         self.key = key
         self.title = title
         self.detail = detail
+        self.isFavorite = isFavorite
     }
 
-    init(track: Track, detail: String? = nil) {
-        self.init(key: TrackArtworkKey(track: track), title: track.title, detail: detail ?? track.songListDetail)
+    init(track: Track, detail: String? = nil, isFavorite: Bool = false) {
+        self.init(key: TrackArtworkKey(track: track), title: track.title, detail: detail ?? track.songListDetail,
+                  isFavorite: isFavorite)
     }
 
     var body: some View {
         HStack(spacing: Self.artworkSpacing) {
             TrackThumbnail(key: key)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: titleSize))
-                    .foregroundStyle(.primary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .truncationMode(.middle)
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(.system(size: titleSize))
+                        .foregroundStyle(.primary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .truncationMode(.middle)
+                    if isFavorite {
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: detailSize * 0.8))
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Favorite")
+                    }
+                }
                 if let detail {
                     Text(detail)
                         .font(.system(size: detailSize).monospacedDigit())
