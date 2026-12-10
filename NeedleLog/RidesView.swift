@@ -1482,13 +1482,13 @@ private struct RideControlsView: View {
                 HStack(spacing: 24) {
                     rideStatus
                     Spacer(minLength: 0)
-                    nowPlaying
+                    nowPlaying(isShort: true)
                 }
                 Spacer(minLength: 0)
             } else {
                 rideStatus
                 Spacer(minLength: 0)
-                nowPlaying
+                nowPlaying(isShort: false)
                 Spacer(minLength: 0)
             }
 
@@ -1528,11 +1528,11 @@ private struct RideControlsView: View {
         }
     }
 
-    private var nowPlaying: some View {
+    private func nowPlaying(isShort: Bool) -> some View {
         VStack(spacing: 6) {
             Text(player.currentTrack?.title ?? "Nothing playing")
                 .font(.title.weight(.bold))
-                .lineLimit(2)
+                .lineLimit(isShort ? 1 : 2)
             if let artist = player.currentTrack?.artist {
                 Text(artist).font(.title3).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -1543,9 +1543,9 @@ private struct RideControlsView: View {
                     library.setFavorite(track, to: !isFavorite)
                 } label: {
                     Image(systemName: isFavorite ? "heart.fill" : "heart")
-                        .font(.system(size: 32, weight: .semibold))
+                        .font(.system(size: isShort ? 26 : 32, weight: .semibold))
                         .foregroundStyle(isFavorite ? Color.primary : Color.secondary)
-                        .frame(width: 64, height: 64)
+                        .frame(width: isShort ? 48 : 64, height: isShort ? 44 : 64)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
