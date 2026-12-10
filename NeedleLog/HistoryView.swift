@@ -350,7 +350,9 @@ private struct PlayDetailView: View {
                     if let rides = RideRecorder.current?.rides,
                        let ride = rides.first(where: { !$0.musicTracks(from: [play], through: $0.lastRecordedAt).isEmpty }) {
                         NavigationLink {
-                            RideDetailView(ride: ride, rides: rides, history: library.snapshot)
+                            RideDetailView(ride: ride, rides: rides, history: library.snapshot, play: { tracks in
+                                if let first = tracks.first { player.play(first, in: tracks) }
+                            })
                         } label: {
                             LabeledContent("During a ride",
                                            value: ride.name ?? ride.startedAt.formatted(date: .abbreviated, time: .shortened))
