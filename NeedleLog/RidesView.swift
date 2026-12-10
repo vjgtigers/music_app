@@ -636,6 +636,7 @@ private struct RideTotalsView: View {
                     .joined(separator: "; "))
                 LabeledContent("This week", value: rideDistance(weeks.last?.distance ?? 0))
                 LabeledContent("Last \(Self.weekCount) weeks", value: rideDistance(weeks.reduce(0) { $0 + $1.distance }))
+                LabeledContent("This year", value: rideDistance(RideTotals.yearDistance(of: rides, through: .now)))
             }
             // The last section keeps its note as a row, since a footer there would sit far below it.
             Section("Songs by speed") {

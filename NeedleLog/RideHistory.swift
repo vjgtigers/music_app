@@ -264,6 +264,12 @@ struct RideTotals {
         }
         return starts.map { Week(start: $0, distance: distances[$0] ?? 0) }
     }
+
+    /// The distance of the rides that started in the calendar year holding `date`.
+    static func yearDistance(of rides: [MotorcycleRide], through date: Date, calendar: Calendar = .current) -> Double {
+        guard let year = calendar.dateInterval(of: .year, for: date) else { return 0 }
+        return rides.filter { year.contains($0.startedAt) }.reduce(0) { $0 + $1.distance }
+    }
 }
 
 /// A song's average moving speed across every ride it played on.

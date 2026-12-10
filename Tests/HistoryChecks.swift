@@ -368,6 +368,14 @@ struct HistoryChecks {
         precondition(weeks.count == 2 && weeks[0].distance == 0 && abs(weeks[1].distance - demoDistance) < 0.001
                         && weeks[1].start == time(1_767_484_800 - 7 * 86_400),
                      "Group distance by the week each ride started in, oldest week first")
+        // That week runs from 2025 into 2026.
+        let newYear = time(1_767_225_600)
+        let distance2026 = demo.rides.filter { $0.startedAt >= newYear }.reduce(0) { $0 + $1.distance }
+        let counted2026 = RideTotals.yearDistance(of: demo.rides, through: newYear.addingTimeInterval(86_400), calendar: weekCalendar)
+        let counted2025 = RideTotals.yearDistance(of: demo.rides, through: newYear.addingTimeInterval(-1), calendar: weekCalendar)
+        precondition(distance2026 > 0 && distance2026 < demoDistance && abs(counted2026 - distance2026) < 0.001
+                        && abs(counted2025 - (demoDistance - distance2026)) < 0.001,
+                     "Count a year's distance from the rides that started in it")
 
         let saved = RidePoint(time: time(0), latitude: 1, longitude: 2, horizontalAccuracy: 3, speed: 4, altitude: 120)
         let reloaded = try JSONDecoder().decode(RidePoint.self, from: JSONEncoder().encode(saved))
