@@ -148,6 +148,12 @@ final class PlaybackController: ObservableObject {
         Self.current = self
     }
 
+    /// Adds the playing song to favorites, for the shortcut. Returns false when nothing is playing or it wasn't saved.
+    func favoriteCurrentTrack() -> Bool {
+        guard let currentTrack else { return false }
+        return library.isFavorite(currentTrack) || library.setFavorite(currentTrack, to: true)
+    }
+
     /// Plays every playable song, or only favorites, shuffled as a new queue. Returns how many songs were queued.
     @discardableResult
     func shuffleLibrary(favoritesOnly: Bool) -> Int {
@@ -1440,6 +1446,23 @@ private final class SongAnnouncer: NSObject, AVSpeechSynthesizerDelegate {
         // A newer announcement that's still to come keeps the music lowered.
         guard !synthesizer.isSpeaking else { return }
         onSpeakingChanged?(false)
+    }
+}
+
+/// Favorites the playing song hands-free, such as from Siri during a ride. It runs without opening the app.
+struct FavoriteCurrentSongIntent: AppIntent {
+    static let title: LocalizedStringResource = "Favorite Current Song"
+    static let description = IntentDescription("Adds the song playing in Needle Log to your favorites.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let player = PlaybackController.current, let track = player.currentTrack else {
+            return .result(dialog: "Nothing is playing in Needle Log.")
+        }
+        guard player.favoriteCurrentTrack() else {
+            return .result(dialog: "Couldn’t save the favorite. Try again in Needle Log.")
+        }
+        return .result(dialog: "\(track.title) is in your favorites.")
     }
 }
 

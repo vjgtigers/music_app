@@ -315,6 +315,12 @@ struct NeedleLogShortcuts: AppShortcutsProvider {
             systemImageName: "shuffle"
         )
         AppShortcut(
+            intent: FavoriteCurrentSongIntent(),
+            phrases: ["Favorite this song in \(.applicationName)", "Add this song to my favorites in \(.applicationName)"],
+            shortTitle: "Favorite Song",
+            systemImageName: "heart"
+        )
+        AppShortcut(
             intent: FinishRideIntent(),
             phrases: ["Finish my ride in \(.applicationName)", "Stop recording my ride with \(.applicationName)"],
             shortTitle: "Finish Ride",
