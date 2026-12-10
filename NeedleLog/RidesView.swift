@@ -475,7 +475,8 @@ struct RideDetailView: View {
             "Average moving speed: " + rideSpeed(ride.averageMovingSpeed),
             "Top GPS speed: " + rideSpeed(ride.topSpeed),
         ]
-        if let climb = ride.climb() { lines.append("Climbed: " + rideFeet(climb * 3.28084)) }
+        // Like the Climbed row, the climb is shared only once More Graphs is unlocked.
+        if moreGraphsUnlocked, let climb = ride.climb() { lines.append("Climbed: " + rideFeet(climb * 3.28084)) }
         if songCount > 0 { lines.append("Songs played: " + songCount.formatted()) }
         return lines.joined(separator: "\n")
     }
