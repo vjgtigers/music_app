@@ -1616,6 +1616,7 @@ private struct RideControlsView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// Goes up with each press, for a tap you can feel through gloves.
     @State private var presses = 0
+    @State private var confirmsFinish = false
 
     var body: some View {
         // Phone mounts are often sideways, where the screen is too short to stack everything.
@@ -1628,6 +1629,20 @@ private struct RideControlsView: View {
                         .monospacedDigit()
                 }
                 Spacer()
+                if recorder.activeRide != nil {
+                    Button("Finish Ride", role: .destructive) { confirmsFinish = true }
+                        .font(.title3.weight(.semibold))
+                        .padding(.trailing, 12)
+                        .confirmationDialog("Finish this ride?", isPresented: $confirmsFinish, titleVisibility: .visible) {
+                            Button("Finish Ride", role: .destructive) {
+                                recorder.finish()
+                                player.checkpoint()
+                            }
+                            Button("Keep Recording", role: .cancel) {}
+                        } message: {
+                            Text("Recording stops and the ride is saved. A finished ride can’t be continued.")
+                        }
+                }
                 Button("Done") { dismiss() }
                     .font(.title3.weight(.semibold))
             }
@@ -1686,8 +1701,25 @@ private struct RideControlsView: View {
                 }
             }
             .accessibilityElement(children: .combine)
+        } else if recorder.isStarting {
+            ProgressView("Starting…").font(.title3)
         } else {
-            Text("Not recording a ride").font(.title3).foregroundStyle(.secondary)
+            VStack(spacing: 8) {
+                Button {
+                    presses += 1
+                    recorder.start()
+                } label: {
+                    Label("Start Ride", systemImage: "location.fill")
+                        .font(.title2.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 52)
+                }
+                .buttonStyle(.borderedProminent)
+                // Such as location access being off; the Rides screen links to Settings.
+                if let issue = recorder.locationIssue {
+                    Text(issue).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+            }
         }
     }
 
