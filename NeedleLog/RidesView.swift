@@ -1474,6 +1474,9 @@ private struct RideControlsView: View {
         }
         .padding()
         .sensoryFeedback(.impact(weight: .medium), trigger: presses)
+        // The page is meant to be glanced at on the mount, so the screen stays on while it's open.
+        .onAppear { recorder.showsRideControls = true }
+        .onDisappear { recorder.showsRideControls = false }
     }
 
     private func controlButton(_ symbol: String, label: String, isEnabled: Bool,

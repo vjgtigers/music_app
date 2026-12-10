@@ -60,8 +60,14 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
     }
 
     /// Keeps the screen on during a ride when the setting asks for it, and lets it lock again otherwise.
+    /// True while Ride Controls is open, which keeps the screen on whatever the setting.
+    var showsRideControls = false {
+        didSet { updateScreenLock() }
+    }
+
     func updateScreenLock() {
-        UIApplication.shared.isIdleTimerDisabled = activeRide != nil && UserDefaults.standard.bool(forKey: Self.keepsScreenOnKey)
+        UIApplication.shared.isIdleTimerDisabled = showsRideControls
+            || (activeRide != nil && UserDefaults.standard.bool(forKey: Self.keepsScreenOnKey))
     }
 
     func cancelStart() { isStarting = false }
