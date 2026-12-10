@@ -146,7 +146,7 @@ struct RidesView: View {
             .navigationTitle("Rides")
             .popsToRoot()
             .fullScreenCover(isPresented: $showsRideControls) {
-                RideControlsView(player: player, recorder: recorder)
+                RideControlsView(player: player, recorder: recorder, library: library)
             }
             // A tap you can feel when recording starts and stops.
             .sensoryFeedback(trigger: recorder.activeRide?.id) { old, new in
@@ -1457,6 +1457,7 @@ private struct RoadComparisonView: View {
 private struct RideControlsView: View {
     @ObservedObject var player: PlaybackController
     @ObservedObject var recorder: RideRecorder
+    @ObservedObject var library: MusicLibrary
     @Environment(\.dismiss) private var dismiss
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// Goes up with each press, for a tap you can feel through gloves.
@@ -1534,6 +1535,21 @@ private struct RideControlsView: View {
                 .lineLimit(2)
             if let artist = player.currentTrack?.artist {
                 Text(artist).font(.title3).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if let track = player.currentTrack {
+                let isFavorite = library.isFavorite(track)
+                Button {
+                    presses += 1
+                    library.setFavorite(track, to: !isFavorite)
+                } label: {
+                    Image(systemName: isFavorite ? "heart.fill" : "heart")
+                        .font(.system(size: 32, weight: .semibold))
+                        .foregroundStyle(isFavorite ? Color.primary : Color.secondary)
+                        .frame(width: 64, height: 64)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isFavorite ? "Remove from Favorites" : "Add to Favorites")
             }
             if let index = player.currentQueueIndex, player.queue.indices.contains(index + 1) {
                 Text("Next: \(player.queue[index + 1].title)")
