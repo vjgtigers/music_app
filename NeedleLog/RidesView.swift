@@ -107,6 +107,7 @@ struct RidesView: View {
                                            play: { tracks in
                                                if let first = tracks.first { player.play(first, in: tracks) }
                                            })
+                            .equatable()
                         } label: {
                             HStack(spacing: 12) {
                                 RideThumbnail(rideID: ride.id, points: ride.points)
@@ -163,6 +164,15 @@ struct RidesView: View {
                      + "will be deleted. Your songs and listening history stay. This can’t be undone.")
             }
         }
+    }
+}
+
+/// Compared so the page isn't rebuilt each time the ride list updates, about once a second while a ride records,
+/// when nothing it shows has changed. Unchanged arrays compare quickly because they share storage.
+extension RideDetailView: Equatable {
+    static func == (lhs: RideDetailView, rhs: RideDetailView) -> Bool {
+        lhs.ride == rhs.ride && lhs.isDemo == rhs.isDemo && lhs.history == rhs.history
+            && lhs.rides.map(\.id) == rhs.rides.map(\.id)
     }
 }
 
