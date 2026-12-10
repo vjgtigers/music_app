@@ -26,6 +26,15 @@
 		A10000000000000000000217 /* RideHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000118 /* RideHistory.swift */; };
 		A10000000000000000000218 /* RideRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000119 /* RideRecorder.swift */; };
 		A10000000000000000000219 /* RidesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000120 /* RidesView.swift */; };
+		A10000000000000000000230 /* RideDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000131 /* RideDetailView.swift */; };
+		A10000000000000000000231 /* RideRouteViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000132 /* RideRouteViews.swift */; };
+		A10000000000000000000232 /* RideTotalsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000133 /* RideTotalsView.swift */; };
+		A10000000000000000000233 /* RideExports.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000134 /* RideExports.swift */; };
+		A10000000000000000000234 /* RideGraphsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000135 /* RideGraphsView.swift */; };
+		A10000000000000000000235 /* RideCharts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000136 /* RideCharts.swift */; };
+		A10000000000000000000236 /* RideControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000137 /* RideControlsView.swift */; };
+		A10000000000000000000237 /* RideReplayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000138 /* RideReplayView.swift */; };
+		A10000000000000000000238 /* RideFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000139 /* RideFormatting.swift */; };
 		A10000000000000000000220 /* RoadComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000121 /* RoadComparison.swift */; };
 		A10000000000000000000221 /* RideDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000122 /* RideDemo.swift */; };
 		A10000000000000000000222 /* RideReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000123 /* RideReplay.swift */; };
@@ -83,6 +92,15 @@
 		A10000000000000000000118 /* RideHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideHistory.swift; sourceTree = "<group>"; };
 		A10000000000000000000119 /* RideRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideRecorder.swift; sourceTree = "<group>"; };
 		A10000000000000000000120 /* RidesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RidesView.swift; sourceTree = "<group>"; };
+		A10000000000000000000131 /* RideDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideDetailView.swift; sourceTree = "<group>"; };
+		A10000000000000000000132 /* RideRouteViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideRouteViews.swift; sourceTree = "<group>"; };
+		A10000000000000000000133 /* RideTotalsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideTotalsView.swift; sourceTree = "<group>"; };
+		A10000000000000000000134 /* RideExports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideExports.swift; sourceTree = "<group>"; };
+		A10000000000000000000135 /* RideGraphsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideGraphsView.swift; sourceTree = "<group>"; };
+		A10000000000000000000136 /* RideCharts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideCharts.swift; sourceTree = "<group>"; };
+		A10000000000000000000137 /* RideControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideControlsView.swift; sourceTree = "<group>"; };
+		A10000000000000000000138 /* RideReplayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideReplayView.swift; sourceTree = "<group>"; };
+		A10000000000000000000139 /* RideFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideFormatting.swift; sourceTree = "<group>"; };
 		A10000000000000000000121 /* RoadComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadComparison.swift; sourceTree = "<group>"; };
 		A10000000000000000000122 /* RideDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideDemo.swift; sourceTree = "<group>"; };
 		A10000000000000000000123 /* RideReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideReplay.swift; sourceTree = "<group>"; };
@@ -141,6 +159,15 @@
 				A10000000000000000000118 /* RideHistory.swift */,
 				A10000000000000000000119 /* RideRecorder.swift */,
 				A10000000000000000000120 /* RidesView.swift */,
+				A10000000000000000000131 /* RideDetailView.swift */,
+				A10000000000000000000132 /* RideRouteViews.swift */,
+				A10000000000000000000133 /* RideTotalsView.swift */,
+				A10000000000000000000134 /* RideExports.swift */,
+				A10000000000000000000135 /* RideGraphsView.swift */,
+				A10000000000000000000136 /* RideCharts.swift */,
+				A10000000000000000000137 /* RideControlsView.swift */,
+				A10000000000000000000138 /* RideReplayView.swift */,
+				A10000000000000000000139 /* RideFormatting.swift */,
 				A10000000000000000000121 /* RoadComparison.swift */,
 				A10000000000000000000122 /* RideDemo.swift */,
 				A10000000000000000000123 /* RideReplay.swift */,
@@ -298,6 +325,15 @@
 				A10000000000000000000217 /* RideHistory.swift in Sources */,
 				A10000000000000000000218 /* RideRecorder.swift in Sources */,
 				A10000000000000000000219 /* RidesView.swift in Sources */,
+				A10000000000000000000230 /* RideDetailView.swift in Sources */,
+				A10000000000000000000231 /* RideRouteViews.swift in Sources */,
+				A10000000000000000000232 /* RideTotalsView.swift in Sources */,
+				A10000000000000000000233 /* RideExports.swift in Sources */,
+				A10000000000000000000234 /* RideGraphsView.swift in Sources */,
+				A10000000000000000000235 /* RideCharts.swift in Sources */,
+				A10000000000000000000236 /* RideControlsView.swift in Sources */,
+				A10000000000000000000237 /* RideReplayView.swift in Sources */,
+				A10000000000000000000238 /* RideFormatting.swift in Sources */,
 				A10000000000000000000220 /* RoadComparison.swift in Sources */,
 				A10000000000000000000221 /* RideDemo.swift in Sources */,
 				A10000000000000000000222 /* RideReplay.swift in Sources */,
