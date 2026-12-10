@@ -638,7 +638,10 @@ private struct RideGraphsView: View {
                 ElevationChart(data: data)
                 LabeledContent("Highest", value: rideFeet(data.elevation.map(\.value).max() ?? 0))
                 LabeledContent("Lowest", value: rideFeet(data.elevation.map(\.value).min() ?? 0))
-                Text("GPS elevation can be off by 30 feet or more.")
+                if let climb = data.climb {
+                    LabeledContent("Climbed", value: rideFeet(climb * 3.28084))
+                }
+                Text("GPS elevation can be off by 30 feet or more, so the climb counts only rises of about 30 feet or more.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -723,6 +726,8 @@ private struct RideGraphData {
     let corneringDots: [CorneringDot]
     /// In feet.
     let elevation: [RideChartPoint]
+    /// In meters.
+    let climb: Double?
 
     init(ride: MotorcycleRide, history: LibrarySnapshot) {
         self.ride = ride
@@ -819,6 +824,7 @@ private struct RideGraphData {
             elevation.append(RideChartPoint(id: elevation.count, minutes: minutes(point.time), value: altitude * 3.28084, run: run))
         }
         self.elevation = elevation
+        climb = ride.climb()
     }
 
     func minutes(_ date: Date) -> Double { date.timeIntervalSince(ride.startedAt) / 60 }

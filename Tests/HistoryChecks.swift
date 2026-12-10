@@ -329,6 +329,16 @@ struct HistoryChecks {
                         == [DateInterval(start: ride.points[23].time, end: ride.points[31].time)],
                      "Find a pause during the ride and when the song resumed")
 
+        var hills = MotorcycleRide(startedAt: time(0))
+        let altitudes = [100.0, 105, 112, 120, 118, 121, 110, 100, 95, 100, 108, 90]
+        for (second, altitude) in altitudes.enumerated() {
+            hills.append(RidePoint(time: time(Double(second)), latitude: 0, longitude: Double(second) * 10 / metersPerDegree,
+                                   horizontalAccuracy: 4, speed: 10, altitude: altitude))
+        }
+        precondition(hills.points.count == altitudes.count && hills.climb() == 34,
+                     "Add up climbs of 10 m or more, ignoring smaller wobbles")
+        precondition(errands.climb() == nil, "Report no climb without saved elevation")
+
         var weekCalendar = Calendar(identifier: .gregorian)
         weekCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
         weekCalendar.firstWeekday = 1

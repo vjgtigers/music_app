@@ -451,6 +451,32 @@ extension MotorcycleRide {
         return pauses.sorted { $0.start < $1.start }
     }
 
+    /// Meters climbed, or nil without saved elevation. GPS elevation wanders by several meters, so a rise only
+    /// counts once it reaches `threshold` and the climb lasts until elevation falls `threshold` below its top.
+    func climb(threshold: Double = 10) -> Double? {
+        let altitudes = points.compactMap(\.altitude)
+        guard var valley = altitudes.first else { return nil }
+        var total = 0.0
+        // The highest point so far while climbing, or nil while looking for the next climb.
+        var peak: Double?
+        for altitude in altitudes.dropFirst() {
+            if let top = peak {
+                if altitude > top {
+                    peak = altitude
+                } else if top - altitude >= threshold {
+                    total += top - valley
+                    valley = altitude
+                    peak = nil
+                }
+            } else {
+                valley = min(valley, altitude)
+                if altitude - valley >= threshold { peak = altitude }
+            }
+        }
+        if let top = peak { total += top - valley }
+        return total
+    }
+
     /// The route as a GPX 1.1 file, which most mapping and ride apps can open. A gap in GPS longer than
     /// `maximumFixGap` starts a new track segment, so other apps don't draw a straight line across it.
     func gpx(named name: String) -> Data {
