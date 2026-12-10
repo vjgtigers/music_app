@@ -333,7 +333,10 @@ struct RideDetailView: View {
                 let stopped = ride.elapsed(through: ride.lastRecordedAt) - ride.movingTime
                 if stopped >= 60 { LabeledContent("Stopped", value: playbackTime(stopped)) }
                 LabeledContent("Average moving speed", value: rideSpeed(ride.averageMovingSpeed))
-                if let climb = ride.climb() { LabeledContent("Climbed", value: rideFeet(climb * 3.28084)) }
+                // The climb is one of the More Graphs figures, so it shows here only once those are unlocked.
+                if moreGraphsUnlocked, let climb = ride.climb() {
+                    LabeledContent("Climbed", value: rideFeet(climb * 3.28084))
+                }
                 LabeledContent {
                     Text(rideSpeed(ride.topSpeed))
                 } label: {
@@ -530,6 +533,7 @@ private struct RideTotalsView: View {
     @State private var songSpeeds: [RideSongSpeed]?
     /// Meters climbed across rides that saved elevation; nil until worked out, or when none did.
     @State private var totalClimb: Double?
+    @AppStorage(MoreRideGraphs.unlockedKey) private var moreGraphsUnlocked = false
 
     private static let weekCount = 12
     private static let shownSongs = 10
@@ -544,7 +548,7 @@ private struct RideTotalsView: View {
                 LabeledContent("Moving time", value: playbackTime(totals.movingTime))
                 LabeledContent("Average moving speed", value: rideSpeed(totals.averageMovingSpeed))
                 LabeledContent("Top GPS speed", value: rideSpeed(totals.topSpeed))
-                if let totalClimb {
+                if moreGraphsUnlocked, let totalClimb {
                     LabeledContent("Climbed", value: rideFeet(totalClimb * 3.28084))
                 }
                 if totals.rideCount > 0 {
