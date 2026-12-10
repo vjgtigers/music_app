@@ -30,7 +30,13 @@ struct NeedleLogApp: App {
                 .tint(.teal)
                 .preferredColorScheme(appearanceMode.colorScheme)
                 .task { await drive.restore() }
-                .onOpenURL { drive.openCallback($0) }
+                .onOpenURL { url in
+                    if url == RideActivityAttributes.rideURL {
+                        rides.showRidesTab()
+                    } else {
+                        drive.openCallback(url)
+                    }
+                }
         }
     }
 }

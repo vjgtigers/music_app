@@ -25,8 +25,9 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
     /// Set when a ride starts with the Ride Controls setting on; the Rides screen opens them and clears it.
     /// Kept here because a ride can start before that screen exists, such as from a shortcut.
     @Published var opensRideControls = false
-    /// Counts runs of the Start Ride and Open Ride Controls shortcuts. The app shows the Rides tab for each one,
-    /// so you can see the ride, including a run that launched the app before its tabs existed.
+    /// Counts runs of the Start Ride and Open Ride Controls shortcuts, and taps on the ride's Live Activity.
+    /// The app shows the Rides tab for each one, so you can see the ride, including a run that launched the app
+    /// before its tabs existed.
     @Published private(set) var ridesTabRequests = 0
     /// Counts runs of the Open Ride Controls shortcut; the Rides screen opens them for each one.
     @Published private(set) var rideControlsRequests = 0
@@ -42,6 +43,7 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
     private var lastSave = ContinuousClock.now
     /// The distance setting and how many of its steps the ride had passed at the last GPS fix.
     private var announcedDistance: (interval: Int, steps: Int)?
+    private let liveActivity = RideActivityController()
 
     override init() {
         super.init()
@@ -59,6 +61,7 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         manager.activityType = .automotiveNavigation
         manager.pausesLocationUpdatesAutomatically = false
         Self.current = self
+        RideActivityController.endLeftovers()
         if Self.startsWhenCreated {
             Self.startsWhenCreated = false
             startFromShortcut()
@@ -69,6 +72,11 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
     func startFromShortcut() {
         ridesTabRequests += 1
         start()
+    }
+
+    /// Brings up the Rides tab, for a tap on the ride's Live Activity.
+    func showRidesTab() {
+        ridesTabRequests += 1
     }
 
     /// Brings up the Rides tab and opens Ride Controls, for the Open Ride Controls shortcut.
@@ -95,6 +103,7 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         manager.allowsBackgroundLocationUpdates = false
         manager.showsBackgroundLocationIndicator = false
         ride.endedAt = max(.now, ride.lastRecordedAt)
+        liveActivity.end(ride)
         activeRide = nil
         rides.insert(ride, at: 0)
         persist(ride)
@@ -180,6 +189,7 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         }
         guard accepted else { return }
         activeRide = ride
+        liveActivity.update(ride)
         locationIssue = nil
         announceDistanceIfDue(ride)
         if awaitingFirstFix || lastSave.duration(to: .now) >= .seconds(10) { persist(ride) }
@@ -244,6 +254,7 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         }
         lastSave = .now
         activeRide = ride
+        liveActivity.start(ride)
         announcedDistance = nil
         opensRideControls = UserDefaults.standard.bool(forKey: Self.opensRideControlsKey)
         if UserDefaults.standard.bool(forKey: Self.startsMusicKey) { PlaybackController.current?.playForRide() }
