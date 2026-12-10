@@ -339,6 +339,13 @@ struct HistoryChecks {
                      "Add up climbs of 10 m or more, ignoring smaller wobbles")
         precondition(errands.climb() == nil, "Report no climb without saved elevation")
 
+        let songSpeeds = RideSongSpeed.ranked(rides: demo.rides, plays: demo.history.plays, minimumSeconds: 1)
+        precondition(songSpeeds.count == 2 && songSpeeds.allSatisfy { $0.rideCount == 2 }
+                        && songSpeeds[0].averageSpeed >= songSpeeds[1].averageSpeed,
+                     "Rank each song by its speed across the rides it played on")
+        precondition(RideSongSpeed.ranked(rides: demo.rides, plays: demo.history.plays, minimumSeconds: 100_000).isEmpty,
+                     "Leave out songs with too little moving time")
+
         var weekCalendar = Calendar(identifier: .gregorian)
         weekCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
         weekCalendar.firstWeekday = 1

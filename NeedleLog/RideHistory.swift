@@ -266,6 +266,38 @@ struct RideTotals {
     }
 }
 
+/// A song's average moving speed across every ride it played on.
+struct RideSongSpeed: Identifiable {
+    /// The song's track ID.
+    let id: UUID
+    let averageSpeed: Double
+    /// Moving GPS time while the song played, which the average is weighted by.
+    let movingSeconds: TimeInterval
+    let rideCount: Int
+
+    /// Songs' average moving speed across rides, fastest first. Songs with less than `minimumSeconds` of moving GPS
+    /// time while playing are left out, since a few seconds say little.
+    static func ranked(rides: [MotorcycleRide], plays: [ListeningPlay], minimumSeconds: TimeInterval = 60) -> [Self] {
+        var totals: [UUID: (speedSeconds: Double, seconds: Double, rides: Int)] = [:]
+        for ride in rides {
+            for song in ride.musicTracks(from: plays, through: ride.lastRecordedAt) {
+                let comparison = ride.compareSpeed(during: song.windows)
+                guard let average = comparison.averageDuringSong, comparison.movingSecondsDuringSong > 0 else { continue }
+                var entry = totals[song.id] ?? (0, 0, 0)
+                entry.speedSeconds += average * comparison.movingSecondsDuringSong
+                entry.seconds += comparison.movingSecondsDuringSong
+                entry.rides += 1
+                totals[song.id] = entry
+            }
+        }
+        return totals.compactMap { id, entry in
+            guard entry.seconds >= minimumSeconds else { return nil }
+            return Self(id: id, averageSpeed: entry.speedSeconds / entry.seconds, movingSeconds: entry.seconds, rideCount: entry.rides)
+        }
+        .sorted { $0.averageSpeed == $1.averageSpeed ? $0.id.uuidString < $1.id.uuidString : $0.averageSpeed > $1.averageSpeed }
+    }
+}
+
 /// How hard the ride was turning at one GPS fix.
 struct RideCorneringSample {
     let time: Date

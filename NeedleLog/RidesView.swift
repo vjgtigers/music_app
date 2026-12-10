@@ -72,7 +72,7 @@ struct RidesView: View {
                         Text("Saved rides will appear here.").foregroundStyle(.secondary)
                     } else {
                         NavigationLink {
-                            RideTotalsView(rides: recorder.rides)
+                            RideTotalsView(rides: recorder.rides, history: library.snapshot)
                         } label: {
                             Label("Totals across rides", systemImage: "chart.bar")
                         }
@@ -353,8 +353,11 @@ private struct RideMapSheet: View {
 /// Distance, time and speed across every saved ride, with the distance ridden each recent week.
 private struct RideTotalsView: View {
     let rides: [MotorcycleRide]
+    let history: LibrarySnapshot
+    @State private var songSpeeds: [RideSongSpeed]?
 
     private static let weekCount = 12
+    private static let shownSongs = 10
 
     var body: some View {
         let totals = RideTotals(rides: rides)
@@ -390,9 +393,40 @@ private struct RideTotalsView: View {
                 LabeledContent("This week", value: rideDistance(weeks.last?.distance ?? 0))
                 LabeledContent("Last \(Self.weekCount) weeks", value: rideDistance(weeks.reduce(0) { $0 + $1.distance }))
             }
+            // The last section keeps its note as a row, since a footer there would sit far below it.
+            Section("Songs by speed") {
+                if let songSpeeds {
+                    if songSpeeds.isEmpty {
+                        Text("Songs show up here once one has played for a minute of moving time on your rides.")
+                            .foregroundStyle(.secondary)
+                    }
+                    let titles = Dictionary(history.tracks.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+                    ForEach(songSpeeds.prefix(Self.shownSongs)) { song in
+                        LabeledContent {
+                            Text(rideSpeed(song.averageSpeed))
+                        } label: {
+                            Text(titles[song.id] ?? "Unknown track")
+                            let rideCount = song.rideCount == 1 ? "1 ride" : "\(song.rideCount.formatted()) rides"
+                            Text("\(rideCount) · \(playbackTime(song.movingSeconds)) moving")
+                        }
+                    }
+                    Text("Your average moving speed while each song played, fastest first, across every ride it played on. "
+                         + "Roads and traffic play a part too.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ProgressView()
+                }
+            }
         }
         .navigationTitle("Ride Totals")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard songSpeeds == nil else { return }
+            let rides = self.rides
+            let plays = history.plays
+            songSpeeds = await Task.detached(priority: .userInitiated) { RideSongSpeed.ranked(rides: rides, plays: plays) }.value
+        }
     }
 }
 
