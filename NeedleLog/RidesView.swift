@@ -1434,11 +1434,14 @@ private struct RideControlsView: View {
     @ObservedObject var player: PlaybackController
     @ObservedObject var recorder: RideRecorder
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// Goes up with each press, for a tap you can feel through gloves.
     @State private var presses = 0
 
     var body: some View {
-        VStack(spacing: 20) {
+        // Phone mounts are often sideways, where the screen is too short to stack everything.
+        let isShort = verticalSizeClass == .compact
+        VStack(spacing: isShort ? 12 : 20) {
             HStack {
                 TimelineView(.everyMinute) { context in
                     Text(context.date, format: .dateTime.hour().minute())
@@ -1450,34 +1453,19 @@ private struct RideControlsView: View {
                     .font(.title3.weight(.semibold))
             }
 
-            if let ride = recorder.activeRide {
-                VStack(spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(ride.points.last?.usableSpeed.map { Int(($0 * 3_600 / 1_609.344).rounded()).formatted() } ?? "–")
-                            .font(.system(size: 88, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                        Text("mph").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
-                    }
-                    Text("\(rideDistance(ride.distance)) · \(playbackTime(ride.movingTime)) moving")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
+            if isShort {
+                HStack(spacing: 24) {
+                    rideStatus
+                    Spacer(minLength: 0)
+                    nowPlaying
                 }
-                .accessibilityElement(children: .combine)
+                Spacer(minLength: 0)
             } else {
-                Text("Not recording a ride").font(.title3).foregroundStyle(.secondary)
+                rideStatus
+                Spacer(minLength: 0)
+                nowPlaying
+                Spacer(minLength: 0)
             }
-
-            Spacer(minLength: 0)
-            VStack(spacing: 6) {
-                Text(player.currentTrack?.title ?? "Nothing playing")
-                    .font(.title.weight(.bold))
-                    .lineLimit(2)
-                if let artist = player.currentTrack?.artist {
-                    Text(artist).font(.title3).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            .multilineTextAlignment(.center)
-            Spacer(minLength: 0)
 
             HStack(spacing: 14) {
                 let hasTrack = player.currentTrack != nil
@@ -1486,13 +1474,45 @@ private struct RideControlsView: View {
                               isEnabled: hasTrack) { player.togglePlayback() }
                 controlButton("forward.end.fill", label: "Next track", isEnabled: player.canPlayNext) { player.playNext() }
             }
-            .frame(height: 160)
+            .frame(height: isShort ? 120 : 160)
         }
         .padding()
         .sensoryFeedback(.impact(weight: .medium), trigger: presses)
         // The page is meant to be glanced at on the mount, so the screen stays on while it's open.
         .onAppear { recorder.showsRideControls = true }
         .onDisappear { recorder.showsRideControls = false }
+    }
+
+    @ViewBuilder
+    private var rideStatus: some View {
+        if let ride = recorder.activeRide {
+            VStack(spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(ride.points.last?.usableSpeed.map { Int(($0 * 3_600 / 1_609.344).rounded()).formatted() } ?? "–")
+                        .font(.system(size: 88, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                    Text("mph").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                Text("\(rideDistance(ride.distance)) · \(playbackTime(ride.movingTime)) moving")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            Text("Not recording a ride").font(.title3).foregroundStyle(.secondary)
+        }
+    }
+
+    private var nowPlaying: some View {
+        VStack(spacing: 6) {
+            Text(player.currentTrack?.title ?? "Nothing playing")
+                .font(.title.weight(.bold))
+                .lineLimit(2)
+            if let artist = player.currentTrack?.artist {
+                Text(artist).font(.title3).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .multilineTextAlignment(.center)
     }
 
     private func controlButton(_ symbol: String, label: String, isEnabled: Bool,
