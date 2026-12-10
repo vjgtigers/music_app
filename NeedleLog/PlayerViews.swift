@@ -369,6 +369,14 @@ struct NowPlayingView: View {
                     ContentUnavailableView {
                         Label("Queue is empty", systemImage: "music.note.list")
                     } actions: {
+                        if !library.snapshot.tracks.isEmpty {
+                            Button("Shuffle All Songs", systemImage: "shuffle") { player.shuffleLibrary(favoritesOnly: false) }
+                                .buttonStyle(.borderedProminent)
+                            if !library.snapshot.favoriteTrackIDs.isEmpty {
+                                Button("Shuffle Favorites", systemImage: "heart") { player.shuffleLibrary(favoritesOnly: true) }
+                                    .buttonStyle(.bordered)
+                            }
+                        }
                         Button("Collapse queue") { dismiss() }
                     }
                 }
