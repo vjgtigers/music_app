@@ -107,6 +107,7 @@ struct HistoryChecks {
         checkRides()
         checkRideAcceleration()
         try checkRideGraphs()
+        checkRideGPX()
         checkRoadComparisons()
         checkRideReplay()
         print("Listening history, Drive range, and ride checks passed.")
@@ -332,6 +333,23 @@ struct HistoryChecks {
         let reloaded = try JSONDecoder().decode(RidePoint.self, from: JSONEncoder().encode(saved))
         let older = try JSONDecoder().decode(RidePoint.self, from: Data(#"{"time":0,"latitude":1,"longitude":2,"horizontalAccuracy":3,"speed":4}"#.utf8))
         precondition(reloaded == saved && older.altitude == nil, "Save altitude, and still open rides saved without it")
+    }
+
+    private static func checkRideGPX() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        var ride = MotorcycleRide(startedAt: start)
+        for (seconds, longitude) in [(0.0, 0.0), (1.0, 0.0001), (60.0, 0.0002)] {
+            ride.append(RidePoint(time: start.addingTimeInterval(seconds), latitude: 40, longitude: longitude,
+                                  horizontalAccuracy: 4, speed: 10, altitude: seconds == 0 ? 250 : nil))
+        }
+        let data = ride.gpx(named: "Errands & coffee")
+        let gpx = String(decoding: data, as: UTF8.self)
+        precondition(ride.points.count == 3 && XMLParser(data: data).parse(), "Write well-formed GPX")
+        precondition(gpx.components(separatedBy: "<trkseg>").count == 3 && gpx.components(separatedBy: "<trkpt ").count == 4,
+                     "Start a new track segment after a gap in GPS")
+        precondition(gpx.contains(#"<trkpt lat="40.0000000" lon="0.0000000"><ele>250.0</ele><time>2023-11-14T22:13:20Z</time></trkpt>"#),
+                     "Write each fix's position, elevation when saved, and UTC time")
+        precondition(gpx.contains("<name>Errands &amp; coffee</name>"), "Escape the ride's name")
     }
 
     private static func checkDriveRanges() {

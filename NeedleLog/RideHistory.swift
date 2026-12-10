@@ -406,6 +406,39 @@ extension MotorcycleRide {
         return pauses.sorted { $0.start < $1.start }
     }
 
+    /// The route as a GPX 1.1 file, which most mapping and ride apps can open. A gap in GPS longer than
+    /// `maximumFixGap` starts a new track segment, so other apps don't draw a straight line across it.
+    func gpx(named name: String) -> Data {
+        let timestamp = ISO8601DateFormatter()
+        timestamp.formatOptions = [.withInternetDateTime]
+        timestamp.timeZone = TimeZone(secondsFromGMT: 0)
+        var lines = [
+            #"<?xml version="1.0" encoding="UTF-8"?>"#,
+            #"<gpx version="1.1" creator="Needle Log" xmlns="http://www.topografix.com/GPX/1/1">"#,
+            "  <metadata><time>\(timestamp.string(from: startedAt))</time></metadata>",
+            "  <trk>",
+            "    <name>\(Self.xmlEscaped(name))</name>",
+        ]
+        for (index, point) in points.enumerated() {
+            if index == 0 || point.time.timeIntervalSince(points[index - 1].time) > Self.maximumFixGap {
+                if index > 0 { lines.append("    </trkseg>") }
+                lines.append("    <trkseg>")
+            }
+            let elevation = point.altitude.map { String(format: "<ele>%.1f</ele>", $0) } ?? ""
+            lines.append(String(format: #"      <trkpt lat="%.7f" lon="%.7f">"#, point.latitude, point.longitude)
+                         + elevation + "<time>\(timestamp.string(from: point.time))</time></trkpt>")
+        }
+        if !points.isEmpty { lines.append("    </trkseg>") }
+        lines += ["  </trk>", "</gpx>", ""]
+        return Data(lines.joined(separator: "\n").utf8)
+    }
+
+    private static func xmlEscaped(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
+
     func musicPlays(from plays: [ListeningPlay], through date: Date) -> [RideMusicPlay] {
         let end = endedAt ?? date
         return plays.compactMap { play in

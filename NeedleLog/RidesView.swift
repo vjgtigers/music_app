@@ -1,6 +1,7 @@
 import Charts
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// More ride graphs are meant to come with a subscription, which doesn't exist yet. Until it does, a testing
 /// setting stands in for having it.
@@ -116,6 +117,12 @@ private struct RideDetailView: View {
                 } label: {
                     Label("Replay ride", systemImage: "play.circle")
                 }
+                if !ride.points.isEmpty {
+                    ShareLink(item: RideGPXFile(ride: ride),
+                              preview: SharePreview("Ride route (GPX)", image: Image(systemName: "map"))) {
+                        Label("Export route (GPX)", systemImage: "square.and.arrow.up")
+                    }
+                }
             }
             if ride.points.count > 1 {
                 Section("Route") {
@@ -197,6 +204,30 @@ private struct RideDetailView: View {
             }
         }
     }
+}
+
+/// A ride's route as a .gpx file to share with mapping and ride apps. The file is written only when it's shared.
+private struct RideGPXFile: Transferable {
+    let ride: MotorcycleRide
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .gpx) { file in
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd HH.mm"
+            let name = "Ride " + formatter.string(from: file.ride.startedAt)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(file.ride.id.uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent(name).appendingPathExtension("gpx")
+            try file.ride.gpx(named: name).write(to: url, options: .atomic)
+            return SentTransferredFile(url)
+        }
+    }
+}
+
+private extension UTType {
+    /// GPX has no type built into iOS, so it's described by its file extension.
+    static let gpx = UTType(filenameExtension: "gpx", conformingTo: .xml) ?? .xml
 }
 
 /// Extra graphs for a ride, part of the planned subscription.
