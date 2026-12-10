@@ -178,7 +178,8 @@ struct RidesView: View {
                            rename: { name in recorder.rename(ride, to: name) },
                            play: { tracks in
                                if let first = tracks.first { player.play(first, in: tracks) }
-                           })
+                           },
+                           delete: { recorder.delete(ride) })
             .equatable()
         } label: {
             HStack(spacing: 12) {
@@ -247,6 +248,10 @@ struct RideDetailView: View {
     var rename: ((String) -> Void)? = nil
     /// Plays songs as a new queue; nil where the songs aren't in the library, such as the demo.
     var play: (([Track]) -> Void)? = nil
+    /// Deletes the ride; nil where rides can't be deleted, such as the demo.
+    var delete: (() -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmsDelete = false
     @AppStorage(MoreRideGraphs.unlockedKey) private var moreGraphsUnlocked = false
     @State private var showsSubscribePrompt = false
     @State private var showsRename = false
@@ -365,6 +370,18 @@ struct RideDetailView: View {
                     showsRename = true
                 }
             }
+            if delete != nil {
+                Button("Delete", systemImage: "trash") { confirmsDelete = true }
+            }
+        }
+        .confirmationDialog("Delete this ride?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button("Delete Ride", role: .destructive) {
+                delete?()
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The route and statistics will be deleted. Your songs and listening history stay. This can’t be undone.")
         }
         .sheet(isPresented: $showsMap) {
             RideMapSheet(ride: ride, title: isDemo ? "Demo ride" : (name ?? ride.startedAt.formatted(date: .abbreviated, time: .omitted)))
