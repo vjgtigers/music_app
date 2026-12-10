@@ -59,7 +59,7 @@ struct HistoryView: View {
                     }
                 }
                 ForEach(Self.groupedByDay(shownPlays)) { group in
-                    Section(Self.dayTitle(group.day)) {
+                    Section {
                         ForEach(group.plays) { play in
                             NavigationLink {
                                 PlayDetailView(library: library, player: player, playID: play.id)
@@ -67,6 +67,13 @@ struct HistoryView: View {
                                 historyRow(play, track: tracks[play.trackID])
                             }
                             .listRowInsets(SongListLabel.rowInsets)
+                        }
+                    } header: {
+                        HStack {
+                            Text(Self.dayTitle(group.day))
+                            Spacer()
+                            Text(playbackTime(group.plays.reduce(0) { $0 + $1.secondsListened }))
+                                .monospacedDigit()
                         }
                     }
                 }
