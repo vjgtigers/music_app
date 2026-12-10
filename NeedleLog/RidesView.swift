@@ -534,14 +534,27 @@ struct RideDetailView: View {
 private struct RideMapSheet: View {
     let ride: MotorcycleRide
     let title: String
+    /// A graph's measure to color the route by, with its legend and markers. Without one, the plain route shows.
+    var overlay: RouteMapOverlay? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Map(initialPosition: .automatic) {
-                ForEach(Array(Self.segments(of: ride).enumerated()), id: \.offset) { _, coordinates in
-                    MapPolyline(coordinates: coordinates)
-                        .stroke(Color.teal, lineWidth: 4)
+                if let overlay {
+                    ForEach(Array(ride.routeRuns(legLevels: overlay.legLevels).enumerated()), id: \.offset) { _, run in
+                        MapPolyline(coordinates: ride.points[run.points].map(Self.coordinate))
+                            .stroke(run.level.map { overlay.colors[$0] } ?? RouteMapOverlay.noValueColor, lineWidth: 5)
+                    }
+                    ForEach(Array(overlay.markers.enumerated()), id: \.offset) { _, marker in
+                        Marker(marker.title, systemImage: marker.systemImage, coordinate: Self.coordinate(marker.point))
+                            .tint(marker.color)
+                    }
+                } else {
+                    ForEach(Array(Self.segments(of: ride).enumerated()), id: \.offset) { _, coordinates in
+                        MapPolyline(coordinates: coordinates)
+                            .stroke(Color.teal, lineWidth: 4)
+                    }
                 }
                 if let start = ride.points.first {
                     Marker("Start", systemImage: "flag", coordinate: Self.coordinate(start))
@@ -551,8 +564,8 @@ private struct RideMapSheet: View {
                     Marker("Finish", systemImage: "flag.checkered", coordinate: Self.coordinate(finish))
                         .tint(.red)
                 }
-                // Where the ride's top GPS speed was measured.
-                if let topSpeed = ride.topSpeed, topSpeed > 0,
+                // Where the ride's top GPS speed was measured, on the plain route.
+                if overlay == nil, let topSpeed = ride.topSpeed, topSpeed > 0,
                    let fastest = ride.points.first(where: { $0.speed == topSpeed }) {
                     Marker(rideSpeed(topSpeed), systemImage: "gauge.with.needle", coordinate: Self.coordinate(fastest))
                         .tint(.orange)
@@ -561,6 +574,11 @@ private struct RideMapSheet: View {
             .mapControls {
                 MapCompass()
                 MapScaleView()
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let overlay, overlay.legend != nil || overlay.note != nil {
+                    RouteMapLegend(overlay: overlay)
+                }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -746,6 +764,76 @@ private extension UTType {
     static let gpx = UTType(filenameExtension: "gpx", conformingTo: .xml) ?? .xml
 }
 
+/// A graph's measure drawn along a ride's route on the map.
+private struct RouteMapOverlay: Identifiable {
+    enum Legend: Equatable {
+        /// A scale through `colors`, such as slow to fast.
+        case scale(leading: String, trailing: String)
+        /// Named colors, such as playing and paused.
+        case keys([RouteMapKey])
+    }
+
+    /// Stretches without a value, such as no GPS speed.
+    static let noValueColor = Color.gray.opacity(0.6)
+
+    /// The graph's name, shown as the map's title.
+    let title: String
+    /// For each stretch between neighboring fixes, an index into `colors`, or nil to leave it gray.
+    let legLevels: [Int?]
+    let colors: [Color]
+    var legend: Legend? = nil
+    var markers: [RouteMapMarker] = []
+    var note: String? = nil
+
+    var id: String { title }
+}
+
+private struct RouteMapKey: Equatable {
+    let name: String
+    let color: Color
+}
+
+private struct RouteMapMarker {
+    let title: String
+    let systemImage: String
+    let color: Color
+    let point: RidePoint
+}
+
+/// The legend and note along the bottom of a graph's map.
+private struct RouteMapLegend: View {
+    let overlay: RouteMapOverlay
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch overlay.legend {
+            case .scale(let leading, let trailing):
+                ColorScaleLegend(leading: leading, colors: overlay.colors, trailing: trailing)
+            case .keys(let keys):
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), alignment: .leading)], alignment: .leading, spacing: 6) {
+                    ForEach(keys, id: \.name) { key in
+                        HStack(spacing: 6) {
+                            Circle().fill(key.color).frame(width: 10, height: 10)
+                            Text(key.name).lineLimit(1)
+                        }
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+            case nil:
+                EmptyView()
+            }
+            if let note = overlay.note {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial)
+    }
+}
+
 /// Extra graphs for a ride, part of the planned subscription.
 private struct RideGraphsView: View {
     let ride: MotorcycleRide
@@ -754,6 +842,7 @@ private struct RideGraphsView: View {
     @State private var data: RideGraphData?
     @State private var songMeasure = SongMeasure.speed
     @State private var routeColoring = RouteColoring.speed
+    @State private var mapOverlay: RouteMapOverlay?
 
     private enum SongMeasure: Hashable { case speed, braking }
     private enum RouteColoring: Hashable { case speed, acceleration }
@@ -781,6 +870,9 @@ private struct RideGraphsView: View {
         }
         .navigationTitle(isDemo ? "Demo graphs" : "More graphs")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $mapOverlay) { overlay in
+            RideMapSheet(ride: ride, title: overlay.title, overlay: overlay)
+        }
         .task {
             guard data == nil else { return }
             let ride = self.ride
@@ -789,12 +881,18 @@ private struct RideGraphsView: View {
         }
     }
 
+    /// Opens the route on a map, colored by what the graph above it shows.
+    private func mapButton(_ overlay: @escaping () -> RouteMapOverlay) -> some View {
+        Button("View on Map", systemImage: "map") { mapOverlay = overlay() }
+    }
+
     private func speedSection(_ data: RideGraphData) -> some View {
         Section {
             if data.speedPoints.isEmpty {
                 Text("Not enough GPS speed readings to graph speed on this ride.").foregroundStyle(.secondary)
             } else {
                 SpeedSongsChart(data: data)
+                mapButton { data.speedMap(title: "Speed and songs", marksSongs: true) }
             }
         } header: {
             Text("Speed and songs")
@@ -811,6 +909,7 @@ private struct RideGraphsView: View {
             LabeledContent("No music", value: playbackTime(data.silentSeconds))
             LabeledContent("Skips", value: rideTimes(data.skipCount))
             LabeledContent("Rewinds", value: rideTimes(data.rewindCount))
+            mapButton { data.musicMap() }
         } header: {
             Text("Music timeline")
         } footer: {
@@ -846,6 +945,7 @@ private struct RideGraphsView: View {
                         $0.formatted(.number.precision(.fractionLength(2))) + " g"
                     }
                 }
+                mapButton { data.songsMap() }
             }
         } header: {
             Text("Songs compared")
@@ -874,6 +974,10 @@ private struct RideGraphsView: View {
                 ColorScaleLegend(leading: "Braking", colors: [.orange, .orange.opacity(0.2), .teal.opacity(0.2), .teal],
                                  trailing: "Speeding up")
             }
+            mapButton {
+                routeColoring == .speed ? data.speedMap(title: "Speed", marksSongs: false)
+                    : data.gForceMap(title: "Braking and speeding up")
+            }
         } header: {
             Text("Route colors")
         } footer: {
@@ -888,6 +992,7 @@ private struct RideGraphsView: View {
                 Text("Not enough GPS speed readings to measure this ride.").foregroundStyle(.secondary)
             } else {
                 SpeedBandChart(bands: data.speedBands)
+                mapButton { data.speedBandMap() }
             }
         } header: {
             Text("Time at each speed")
@@ -903,6 +1008,7 @@ private struct RideGraphsView: View {
                 StopsChart(data: data)
                 LabeledContent("Time stopped", value: playbackTime(data.stops.reduce(0) { $0 + $1.duration }))
                 LabeledContent("Longest stop", value: playbackTime(data.stops.map(\.duration).max() ?? 0))
+                mapButton { data.stopsMap() }
             }
         } header: {
             Text("Stops")
@@ -917,6 +1023,7 @@ private struct RideGraphsView: View {
                 Text("Not enough GPS speed readings to graph g-force on this ride.").foregroundStyle(.secondary)
             } else {
                 GForceChart(ride: data.ride, samples: data.acceleration.samples)
+                mapButton { data.gForceMap(title: "G-force") }
             }
         } header: {
             Text("G-force")
@@ -934,6 +1041,7 @@ private struct RideGraphsView: View {
                 if !data.corneringDots.isEmpty { CorneringChart(dots: data.corneringDots) }
                 LabeledContent("Hardest left cornering", value: lateral.filter { $0 < 0 }.min().map(rideAcceleration) ?? "None")
                 LabeledContent("Hardest right cornering", value: lateral.filter { $0 > 0 }.max().map(rideAcceleration) ?? "None")
+                mapButton { data.corneringMap() }
             }
         } header: {
             Text("Cornering and braking")
@@ -957,6 +1065,7 @@ private struct RideGraphsView: View {
                                value: corners.map(\.leanAngle).filter { $0 < 0 }.min().map(rideDegrees) ?? "None")
                 LabeledContent("Deepest right lean",
                                value: corners.map(\.leanAngle).filter { $0 > 0 }.max().map(rideDegrees) ?? "None")
+                mapButton { data.leanMap() }
             }
         } header: {
             Text("Lean angle (estimate)")
@@ -978,6 +1087,7 @@ private struct RideGraphsView: View {
                 if let climb = data.climb {
                     LabeledContent("Climbed", value: rideFeet(climb * 3.28084))
                 }
+                mapButton { data.elevationMap() }
                 Text("GPS elevation can be off by 30 feet or more, so the climb counts only rises of about 30 feet or more.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -1176,6 +1286,191 @@ private struct RideGraphData {
             reached = max(reached ?? interval.end, interval.end)
         }
         return total
+    }
+}
+
+/// The maps behind each graph's View on Map: the route colored by what that graph shows.
+private extension RideGraphData {
+    /// How many steps a color scale on the map has. Neighboring stretches on one step are drawn as one line.
+    static let mapScaleSteps = 9
+    /// Lean angles at this or deeper get the scale's strongest color.
+    static let mapLeanRange = 40.0
+    /// Cornering at this or harder gets the scale's strongest color, in meters per second squared.
+    static let mapCorneringRange = 0.5 * RideAcceleration.gravity
+    static let markedCorners = 15
+    /// Colors for telling songs apart. Songs share a color once there are more songs than colors.
+    static let songColors: [Color] = [.teal, .orange, .purple, .pink, .blue, .green, .yellow, .red, .mint, .brown]
+
+    /// A step on a scale of `steps`, for `fraction` from 0 to 1.
+    static func mapStep(_ fraction: Double, of steps: Int = mapScaleSteps) -> Int {
+        Int((min(max(fraction, 0), 1) * Double(steps - 1)).rounded())
+    }
+
+    static func scaleColors(_ color: (Double) -> Color, steps: Int = mapScaleSteps) -> [Color] {
+        (0..<steps).map { color(Double($0) / Double(steps - 1)) }
+    }
+
+    /// The middle of each stretch between neighboring fixes.
+    var legMiddles: [Date] {
+        let points = ride.points
+        return points.indices.dropLast().map { index in
+            points[index].time.addingTimeInterval(points[index + 1].time.timeIntervalSince(points[index].time) / 2)
+        }
+    }
+
+    /// A cornering value for the stretch after each fix, from the estimate at that fix; nil below 11 mph.
+    func legCornering(_ value: (RideCorneringSample) -> Double) -> [Double?] {
+        let byTime = Dictionary(cornering.samples.map { ($0.time, value($0)) }, uniquingKeysWith: { first, _ in first })
+        return ride.points.dropLast().map { byTime[$0.time] }
+    }
+
+    func marker(_ title: String, _ systemImage: String, _ color: Color, at date: Date) -> RouteMapMarker? {
+        ride.pointIndex(nearest: date).map { RouteMapMarker(title: title, systemImage: systemImage, color: color, point: ride.points[$0]) }
+    }
+
+    /// A marker where each song first started during the ride.
+    func songStarts(color: (Int) -> Color) -> [RouteMapMarker] {
+        songs.enumerated().compactMap { index, song in
+            song.windows.map(\.start).min().flatMap { marker(song.label, "music.note", color(index), at: $0) }
+        }
+    }
+
+    func speedMap(title: String, marksSongs: Bool) -> RouteMapOverlay {
+        let markers = marksSongs ? songStarts { _ in .indigo } : []
+        return RouteMapOverlay(title: title,
+                               legLevels: legSpeeds.map { $0.map { Self.mapStep($0 / peakLegSpeed) } },
+                               colors: Self.scaleColors(routeSpeedColor),
+                               legend: .scale(leading: "0 mph", trailing: rideSpeed(peakLegSpeed)),
+                               markers: markers,
+                               note: (markers.isEmpty ? "" : "Markers show where each song started. ")
+                                   + "Gray parts of the route have no GPS speed.")
+    }
+
+    func musicMap() -> RouteMapOverlay {
+        let playing = songs.flatMap(\.windows)
+        let levels = legMiddles.map { time -> Int? in
+            if playing.contains(where: { $0.contains(time) }) { return 0 }
+            return pauses.contains { $0.contains(time) } ? 1 : nil
+        }
+        let icons = ["Skipped": "forward.end.fill", "Rewound": "backward.fill", "Sought forward": "forward.fill"]
+        let markers = timelineMarkers.compactMap { action in
+            marker(action.title, icons[action.title] ?? "music.note", musicColor(action.title),
+                   at: ride.startedAt.addingTimeInterval(action.offset))
+        }
+        return RouteMapOverlay(title: "Music timeline", legLevels: levels,
+                               colors: [musicColor("Playing"), musicColor("Paused")],
+                               legend: .keys([RouteMapKey(name: "Playing", color: musicColor("Playing")),
+                                              RouteMapKey(name: "Paused", color: musicColor("Paused")),
+                                              RouteMapKey(name: "No music", color: RouteMapOverlay.noValueColor)]),
+                               markers: markers,
+                               note: markers.isEmpty ? nil : "Markers show skips and seeks.")
+    }
+
+    func songsMap() -> RouteMapOverlay {
+        let colors = Self.songColors
+        let levels = legMiddles.map { time in
+            songs.firstIndex { $0.windows.contains { $0.contains(time) } }.map { $0 % colors.count }
+        }
+        return RouteMapOverlay(title: "Songs compared", legLevels: levels, colors: colors,
+                               markers: songStarts { colors[$0 % colors.count] },
+                               note: "Each color is a song, marked where it started. Gray parts had no music playing.")
+    }
+
+    func speedBandMap() -> RouteMapOverlay {
+        let count = Self.speedBandCount
+        let bandWidth = Double(Self.speedBandMPH) * 1_609.344 / 3_600
+        let colors = Self.scaleColors(routeSpeedColor, steps: count)
+        return RouteMapOverlay(title: "Time at each speed",
+                               legLevels: legSpeeds.map { $0.map { min(count - 1, Int($0 / bandWidth)) } },
+                               colors: colors,
+                               legend: .keys(speedBands.enumerated().map { RouteMapKey(name: "\($1.id) mph", color: colors[$0]) }))
+    }
+
+    func stopsMap() -> RouteMapOverlay {
+        RouteMapOverlay(title: "Stops", legLevels: Array(repeating: 0, count: legSpeeds.count), colors: [.teal],
+                        markers: stops.compactMap { marker(playbackTime($0.duration), "pause.fill", .red, at: $0.start) },
+                        note: "Each marker is a stop of 10 seconds or more, with how long it lasted.")
+    }
+
+    func gForceMap(title: String) -> RouteMapOverlay {
+        let half = Self.mapScaleSteps / 2
+        let levels = legAccelerations.map { value in
+            value.map { half + Int((min(max($0 / RideAcceleration.hardThreshold, -1), 1) * Double(half)).rounded()) }
+        }
+        let summary = acceleration.summary()
+        let markers = [
+            summary.hardestBraking.flatMap {
+                marker("Hardest braking, " + rideAcceleration($0.acceleration), "arrow.down", .orange, at: $0.time)
+            },
+            summary.hardestAcceleration.flatMap {
+                marker("Hardest speeding up, " + rideAcceleration($0.acceleration), "arrow.up", .teal, at: $0.time)
+            },
+        ].compactMap { $0 }
+        return RouteMapOverlay(title: title, legLevels: levels,
+                               colors: (0..<Self.mapScaleSteps).map {
+                                   routeAccelerationColor(Double($0 - half) / Double(half) * RideAcceleration.hardThreshold)
+                               },
+                               legend: .scale(leading: "Braking", trailing: "Speeding up"),
+                               markers: markers,
+                               note: "The strongest colors mean 0.3 g or more. Gray parts of the route have no GPS speed.")
+    }
+
+    func corneringMap() -> RouteMapOverlay {
+        let samples = cornering.samples
+        let markers = [
+            samples.filter { $0.lateral < 0 }.min { $0.lateral < $1.lateral }.flatMap {
+                marker("Hardest left, " + rideAcceleration($0.lateral), "arrow.turn.up.left", .purple, at: $0.time)
+            },
+            samples.filter { $0.lateral > 0 }.max { $0.lateral < $1.lateral }.flatMap {
+                marker("Hardest right, " + rideAcceleration($0.lateral), "arrow.turn.up.right", .purple, at: $0.time)
+            },
+        ].compactMap { $0 }
+        return RouteMapOverlay(title: "Cornering and braking",
+                               legLevels: legCornering(\.lateral).map { $0.map { Self.mapStep(abs($0) / Self.mapCorneringRange) } },
+                               colors: Self.scaleColors(routeCorneringColor),
+                               legend: .scale(leading: "0 g", trailing: rideAcceleration(Self.mapCorneringRange) + "+"),
+                               markers: markers,
+                               note: "Cornering is estimated above 11 mph, so slower parts of the route are gray. "
+                                   + "Braking is on the G-force map.")
+    }
+
+    func leanMap() -> RouteMapOverlay {
+        let corners = cornering.corners
+        let deepest = corners.sorted { abs($0.leanAngle) > abs($1.leanAngle) }.prefix(Self.markedCorners)
+        let markers = deepest.compactMap { corner in
+            corner.lateral < 0
+                ? marker(rideDegrees(corner.leanAngle) + " left", "arrow.turn.up.left", .purple, at: corner.time)
+                : marker(rideDegrees(corner.leanAngle) + " right", "arrow.turn.up.right", .purple, at: corner.time)
+        }
+        return RouteMapOverlay(title: "Lean angle (estimate)",
+                               legLevels: legCornering(\.leanAngle).map { $0.map { Self.mapStep(abs($0) / Self.mapLeanRange) } },
+                               colors: Self.scaleColors(routeCorneringColor),
+                               legend: .scale(leading: "0°", trailing: rideDegrees(Self.mapLeanRange) + "+"),
+                               markers: markers,
+                               note: corners.count > Self.markedCorners ? "The \(Self.markedCorners) deepest corners are marked." : nil)
+    }
+
+    func elevationMap() -> RouteMapOverlay {
+        let points = ride.points
+        let measured = points.filter { $0.altitude != nil }
+        let highest = measured.max { ($0.altitude ?? 0) < ($1.altitude ?? 0) }
+        let lowest = measured.min { ($0.altitude ?? 0) < ($1.altitude ?? 0) }
+        let bottom = lowest?.altitude ?? 0
+        let range = max(1, (highest?.altitude ?? 0) - bottom)
+        let levels = points.indices.dropLast().map { index -> Int? in
+            guard let start = points[index].altitude, let end = points[index + 1].altitude else { return nil }
+            return Self.mapStep(((start + end) / 2 - bottom) / range)
+        }
+        let markers = [
+            highest.map { RouteMapMarker(title: "Highest, " + rideFeet(($0.altitude ?? 0) * 3.28084),
+                                         systemImage: "arrow.up.to.line", color: .brown, point: $0) },
+            lowest.map { RouteMapMarker(title: "Lowest, " + rideFeet(($0.altitude ?? 0) * 3.28084),
+                                        systemImage: "arrow.down.to.line", color: .green, point: $0) },
+        ].compactMap { $0 }
+        return RouteMapOverlay(title: "Elevation", legLevels: levels, colors: Self.scaleColors(routeElevationColor),
+                               legend: .scale(leading: rideFeet(bottom * 3.28084), trailing: rideFeet((bottom + range) * 3.28084)),
+                               markers: markers,
+                               note: "GPS elevation can be off by 30 feet or more.")
     }
 }
 
@@ -2166,6 +2461,18 @@ private func musicColor(_ name: String) -> Color {
 /// From blue when slow to red at `fraction` 1, the fastest part of the ride.
 private func routeSpeedColor(_ fraction: Double) -> Color {
     Color(hue: 0.6 * (1 - min(max(fraction, 0), 1)), saturation: 0.85, brightness: 0.9)
+}
+
+/// From pale yellow for gentle cornering or lean to deep red at `fraction` 1.
+private func routeCorneringColor(_ fraction: Double) -> Color {
+    let fraction = min(max(fraction, 0), 1)
+    return Color(hue: 0.14 * (1 - fraction), saturation: 0.35 + 0.6 * fraction, brightness: 0.95)
+}
+
+/// From green at the ride's lowest point to brown at its highest.
+private func routeElevationColor(_ fraction: Double) -> Color {
+    let fraction = min(max(fraction, 0), 1)
+    return Color(hue: 0.33 - 0.25 * fraction, saturation: 0.75, brightness: 0.8 - 0.25 * fraction)
 }
 
 /// Orange for braking and teal for speeding up, strongest at 0.3 g or more.

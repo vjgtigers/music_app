@@ -223,6 +223,58 @@ struct RideAcceleration {
     }
 }
 
+/// A stretch of a route drawn in one color on a map.
+struct RouteRun: Equatable {
+    /// An index into the map's colors, or nil for gray.
+    let level: Int?
+    /// The first and last of the ride's points it joins.
+    let points: ClosedRange<Int>
+}
+
+extension MotorcycleRide {
+    /// Joins neighboring stretches between fixes that share a color level, so a map draws a few lines rather than
+    /// one per fix. A long ride is first cut into at most about `maximumRuns` pieces, each taking the level of its
+    /// middle stretch. GPS gaps end a run, so no line crosses them.
+    /// - Parameter legLevels: A level for each stretch between neighboring fixes.
+    func routeRuns(legLevels: [Int?], maximumRuns: Int = 600) -> [RouteRun] {
+        let legCount = points.count - 1
+        guard legCount > 0, legLevels.count == legCount, maximumRuns > 0 else { return [] }
+        func isGap(_ leg: Int) -> Bool { points[leg + 1].time.timeIntervalSince(points[leg].time) > Self.maximumFixGap }
+        let piece = max(1, Int((Double(legCount) / Double(maximumRuns)).rounded(.up)))
+        var runs: [RouteRun] = []
+        var leg = 0
+        while leg < legCount {
+            guard !isGap(leg) else {
+                leg += 1
+                continue
+            }
+            var end = leg + 1
+            while end < legCount, end - leg < piece, !isGap(end) { end += 1 }
+            let level = legLevels[(leg + end - 1) / 2]
+            if let last = runs.last, last.level == level, last.points.upperBound == leg {
+                runs[runs.count - 1] = RouteRun(level: level, points: last.points.lowerBound...end)
+            } else {
+                runs.append(RouteRun(level: level, points: leg...end))
+            }
+            leg = end
+        }
+        return runs
+    }
+
+    /// The fix closest in time to `date`, for putting a moment of the ride on a map.
+    func pointIndex(nearest date: Date) -> Int? {
+        guard !points.isEmpty else { return nil }
+        var low = 0, high = points.count - 1
+        while low < high {
+            let middle = (low + high) / 2
+            if points[middle].time < date { low = middle + 1 } else { high = middle }
+        }
+        // `low` is the first fix at or after `date`, unless every fix is earlier; the one before may be closer.
+        if low > 0, date.timeIntervalSince(points[low - 1].time) <= points[low].time.timeIntervalSince(date) { return low - 1 }
+        return low
+    }
+}
+
 /// Totals across saved rides.
 struct RideTotals {
     /// The distance ridden in one week.

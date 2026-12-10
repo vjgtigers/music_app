@@ -117,6 +117,7 @@ struct HistoryChecks {
         try checkRideGPX()
         checkRideSummaryCSV()
         checkSpokenRideStatus()
+        checkRouteRuns()
         checkRoadComparisons()
         checkRideReplay()
         print("Listening history, Drive range, and ride checks passed.")
@@ -399,6 +400,30 @@ struct HistoryChecks {
         let expected = ride.id.uuidString
             + #","'=Quote ""run""",2023-11-14T22:13:20Z,2023-11-14T22:13:50Z,0.14,30,20,24.9,24.6,3"#
         precondition(lines[1] == expected, "Write a ride's name safely, its times in UTC, and its distance and speeds in miles")
+    }
+
+    private static func checkRouteRuns() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        var ride = MotorcycleRide(startedAt: start)
+        // A GPS gap between the fourth and fifth fixes.
+        for seconds in [0.0, 1, 2, 3, 40, 41] {
+            ride.append(RidePoint(time: start.addingTimeInterval(seconds), latitude: 40, longitude: -75,
+                                  horizontalAccuracy: 4, speed: 0, altitude: nil))
+        }
+        precondition(ride.points.count == 6, "Keep every fix for the route check")
+        precondition(ride.routeRuns(legLevels: [0, 0, 1, nil, 1])
+                        == [RouteRun(level: 0, points: 0...2), RouteRun(level: 1, points: 2...3), RouteRun(level: 1, points: 4...5)],
+                     "Join stretches of one color, and start a new line after a GPS gap")
+        precondition(ride.routeRuns(legLevels: [0, 0, 1, nil, nil], maximumRuns: 2)
+                        == [RouteRun(level: 0, points: 0...3), RouteRun(level: nil, points: 4...5)],
+                     "Cut a long route into fewer pieces, each colored by its middle stretch")
+        precondition(ride.routeRuns(legLevels: [0]).isEmpty, "Draw nothing when the levels don't match the route")
+        precondition(ride.pointIndex(nearest: start.addingTimeInterval(-5)) == 0
+                        && ride.pointIndex(nearest: start.addingTimeInterval(2.4)) == 2
+                        && ride.pointIndex(nearest: start.addingTimeInterval(25)) == 4
+                        && ride.pointIndex(nearest: start.addingTimeInterval(99)) == 5
+                        && MotorcycleRide(startedAt: start).pointIndex(nearest: start) == nil,
+                     "Find the fix closest in time")
     }
 
     private static func checkSpokenRideStatus() {
