@@ -1511,6 +1511,13 @@ private struct RideControlsView: View {
             if let artist = player.currentTrack?.artist {
                 Text(artist).font(.title3).foregroundStyle(.secondary).lineLimit(1)
             }
+            if let index = player.currentQueueIndex, player.queue.indices.contains(index + 1) {
+                Text("Next: \(player.queue[index + 1].title)")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.top, 4)
+            }
         }
         .multilineTextAlignment(.center)
     }
