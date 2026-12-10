@@ -95,7 +95,8 @@ struct RidesView: View {
                             }
                         } label: {
                             HStack(spacing: 12) {
-                                RideThumbnail(points: ride.points)
+                                RideThumbnail(rideID: ride.id, points: ride.points)
+                                    .equatable()
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(ride.name ?? ride.startedAt.formatted(date: .abbreviated, time: .shortened))
                                     let date = ride.name == nil ? "" : ride.startedAt.formatted(date: .abbreviated, time: .omitted) + " · "
@@ -1411,9 +1412,15 @@ private struct RoadComparisonView: View {
     }
 }
 
-/// A small drawing of a ride's route for the ride list.
-private struct RideThumbnail: View {
+/// A small drawing of a ride's route for the ride list. The list updates with every GPS fix while a ride records, so
+/// the drawing compares only its ride and point count, and isn't redrawn for saved rides that didn't change.
+private struct RideThumbnail: View, Equatable {
+    let rideID: MotorcycleRide.ID
     let points: [RidePoint]
+
+    static func == (lhs: RideThumbnail, rhs: RideThumbnail) -> Bool {
+        lhs.rideID == rhs.rideID && lhs.points.count == rhs.points.count
+    }
 
     /// Long rides are drawn with about this many points, which is plenty at this size.
     private static let drawnPoints = 200
