@@ -121,6 +121,22 @@ extension Track {
     }
 }
 
+/// Small gray text under a song list, such as "12 songs".
+struct SongCountFooter: View {
+    let count: Int
+
+    static func text(for count: Int) -> String {
+        count == 1 ? "1 song" : "\(count.formatted()) songs"
+    }
+
+    var body: some View {
+        Text(Self.text(for: count))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+    }
+}
+
 struct PlayerBar: View {
     @ObservedObject var player: PlaybackController
     let showNowPlaying: () -> Void
@@ -180,21 +196,29 @@ struct NowPlayingView: View {
         NavigationStack {
             let tracks = player.queue
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(tracks.indices, id: \.self) { index in
-                        queueRow(tracks[index], at: index)
-                            .id(index)
-                            // Touch and hold a song, then drag it to a new place in the queue.
-                            .onDrag {
-                                draggedQueueIndex = index
-                                return NSItemProvider(object: tracks[index].title as NSString)
-                            }
-                            .onDrop(of: [.text], delegate: QueueReorderDropDelegate(
-                                targetIndex: index, draggedIndex: $draggedQueueIndex, player: player
-                            ))
+                VStack(spacing: 0) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(tracks.indices, id: \.self) { index in
+                            queueRow(tracks[index], at: index)
+                                .id(index)
+                                // Touch and hold a song, then drag it to a new place in the queue.
+                                .onDrag {
+                                    draggedQueueIndex = index
+                                    return NSItemProvider(object: tracks[index].title as NSString)
+                                }
+                                .onDrop(of: [.text], delegate: QueueReorderDropDelegate(
+                                    targetIndex: index, draggedIndex: $draggedQueueIndex, player: player
+                                ))
+                        }
+                    }
+                    .scrollTargetLayout()
+
+                    // Kept outside the rows above so the queue's scroll position only tracks songs.
+                    if !tracks.isEmpty {
+                        SongCountFooter(count: tracks.count)
+                            .padding(.vertical, 16)
                     }
                 }
-                .scrollTargetLayout()
             }
             .scrollPosition(id: $visibleQueueIndex, anchor: .center)
             .safeAreaInset(edge: .bottom, spacing: 0) {
