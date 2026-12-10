@@ -176,6 +176,9 @@ private struct RideDetailView: View {
                 } label: {
                     Label("Replay ride", systemImage: "play.circle")
                 }
+                ShareLink(item: summary(songCount: music.count)) {
+                    Label("Share summary", systemImage: "text.quote")
+                }
                 if !ride.points.isEmpty {
                     ShareLink(item: RideGPXFile(ride: ride),
                               preview: SharePreview("Ride route (GPX)", image: Image(systemName: "map"))) {
@@ -299,6 +302,20 @@ private struct RideDetailView: View {
                 Text("\(playbackTime(sample.time.timeIntervalSince(ride.startedAt))) into the ride" + playing)
             }
         }
+    }
+
+    /// A few lines about the ride to send in a message or post.
+    private func summary(songCount: Int) -> String {
+        var lines = [
+            (name ?? "Ride") + " · " + ride.startedAt.formatted(date: .abbreviated, time: .shortened),
+            "Distance: " + rideDistance(ride.distance),
+            "Moving time: " + playbackTime(ride.movingTime),
+            "Average moving speed: " + rideSpeed(ride.averageMovingSpeed),
+            "Top GPS speed: " + rideSpeed(ride.topSpeed),
+        ]
+        if let climb = ride.climb() { lines.append("Climbed: " + rideFeet(climb * 3.28084)) }
+        if songCount > 0 { lines.append("Songs played: " + songCount.formatted()) }
+        return lines.joined(separator: "\n")
     }
 
     /// The title of the song that was playing at `time`, if one was.
