@@ -505,6 +505,8 @@ private struct RideTotalsView: View {
     let rides: [MotorcycleRide]
     let history: LibrarySnapshot
     @State private var songSpeeds: [RideSongSpeed]?
+    /// Meters climbed across rides that saved elevation; nil until worked out, or when none did.
+    @State private var totalClimb: Double?
 
     private static let weekCount = 12
     private static let shownSongs = 10
@@ -519,6 +521,9 @@ private struct RideTotalsView: View {
                 LabeledContent("Moving time", value: playbackTime(totals.movingTime))
                 LabeledContent("Average moving speed", value: rideSpeed(totals.averageMovingSpeed))
                 LabeledContent("Top GPS speed", value: rideSpeed(totals.topSpeed))
+                if let totalClimb {
+                    LabeledContent("Climbed", value: rideFeet(totalClimb * 3.28084))
+                }
                 if totals.rideCount > 0 {
                     LabeledContent("Average ride", value: rideDistance(totals.distance / Double(totals.rideCount)))
                 }
@@ -582,7 +587,12 @@ private struct RideTotalsView: View {
             guard songSpeeds == nil else { return }
             let rides = self.rides
             let plays = history.plays
-            songSpeeds = await Task.detached(priority: .userInitiated) { RideSongSpeed.ranked(rides: rides, plays: plays) }.value
+            let (speeds, climb) = await Task.detached(priority: .userInitiated) {
+                let climbs = rides.compactMap { $0.climb() }
+                return (RideSongSpeed.ranked(rides: rides, plays: plays), climbs.isEmpty ? nil : climbs.reduce(0, +))
+            }.value
+            songSpeeds = speeds
+            totalClimb = climb
         }
     }
 }
