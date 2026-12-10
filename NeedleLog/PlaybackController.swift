@@ -400,10 +400,13 @@ final class PlaybackController: ObservableObject {
     }
 
     func playPrevious(origin: ListeningOrigin = .app) {
-        if position > 3 || queueIndex == 0 {
+        // While the queue repeats, going back from the first song goes to the last.
+        let wraps = queueIndex == 0 && repeatMode == .all && queue.count > 1
+        if position > 3 || (queueIndex == 0 && !wraps) {
             seek(to: 0, origin: origin, cause: .previous)
         } else {
-            start(at: queueIndex - 1, in: queue, fromPlaylist: isPlaylistQueue, cause: .previous, origin: origin)
+            start(at: wraps ? queue.count - 1 : queueIndex - 1, in: queue, fromPlaylist: isPlaylistQueue,
+                  cause: .previous, origin: origin)
         }
     }
 
