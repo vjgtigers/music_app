@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -40,6 +41,19 @@ struct HistoryView: View {
                             $0.recordDate.map { calendar.isDate($0, equalTo: .now, toGranularity: .weekOfYear) } == true
                         }
                         LabeledContent("Played this week", value: playbackTime(thisWeek.reduce(0.0) { $0 + $1.secondsListened }))
+                        let days = Self.dailyListening(snapshot.plays, dayCount: 7)
+                        Chart(days) { day in
+                            BarMark(x: .value("Day", day.start, unit: .day), y: .value("Minutes", day.seconds / 60))
+                                .foregroundStyle(.teal)
+                        }
+                        .chartXAxis {
+                            AxisMarks(values: .stride(by: .day)) { _ in
+                                AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
+                            }
+                        }
+                        .chartYAxisLabel("Minutes")
+                        .frame(height: 120)
+                        .accessibilityLabel("Minutes played on each of the last 7 days")
                         let skips = snapshot.plays.filter { $0.details?.end?.cause?.isSkip == true }.count
                         LabeledContent("Track skips", value: skips.formatted())
                     }
@@ -99,6 +113,26 @@ struct HistoryView: View {
         } message: {
             Text("Try saving the CSV to a different location in Files.")
         }
+    }
+
+    /// Time played on one day.
+    private struct DayListening: Identifiable {
+        let start: Date
+        let seconds: TimeInterval
+        var id: Date { start }
+    }
+
+    /// Time played on each of the last `dayCount` days, oldest first, counted toward the day each session started.
+    private static func dailyListening(_ plays: [ListeningPlay], dayCount: Int) -> [DayListening] {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        let starts = (0..<dayCount).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
+        var seconds: [Date: TimeInterval] = [:]
+        for play in plays {
+            guard let date = play.recordDate else { continue }
+            seconds[calendar.startOfDay(for: date), default: 0] += play.secondsListened
+        }
+        return starts.map { DayListening(start: $0, seconds: seconds[$0] ?? 0) }
     }
 
     /// Sessions from one day, or a session without a date.
