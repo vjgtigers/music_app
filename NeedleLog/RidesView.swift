@@ -83,12 +83,15 @@ struct RidesView: View {
                                 recorder.rename(ride, to: name)
                             }
                         } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(ride.name ?? ride.startedAt.formatted(date: .abbreviated, time: .shortened))
-                                let date = ride.name == nil ? "" : ride.startedAt.formatted(date: .abbreviated, time: .omitted) + " · "
-                                Text(date + "\(rideDistance(ride.distance)) · \(playbackTime(ride.elapsed(through: ride.lastRecordedAt)))")
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                                if ride.endedAt == nil { Text("Incomplete").font(.caption).foregroundStyle(.secondary) }
+                            HStack(spacing: 12) {
+                                RideThumbnail(points: ride.points)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(ride.name ?? ride.startedAt.formatted(date: .abbreviated, time: .shortened))
+                                    let date = ride.name == nil ? "" : ride.startedAt.formatted(date: .abbreviated, time: .omitted) + " · "
+                                    Text(date + "\(rideDistance(ride.distance)) · \(playbackTime(ride.elapsed(through: ride.lastRecordedAt)))")
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                    if ride.endedAt == nil { Text("Incomplete").font(.caption).foregroundStyle(.secondary) }
+                                }
                             }
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -1335,6 +1338,55 @@ private struct RoadComparisonView: View {
         }
         let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
         if !Task.isCancelled { comparison = result }
+    }
+}
+
+/// A small drawing of a ride's route for the ride list.
+private struct RideThumbnail: View {
+    let points: [RidePoint]
+
+    /// Long rides are drawn with about this many points, which is plenty at this size.
+    private static let drawnPoints = 200
+
+    var body: some View {
+        Canvas { context, size in
+            guard let first = points.first, points.count > 1 else { return }
+            let longitudeScale = cos(first.latitude * .pi / 180)
+            func project(_ point: RidePoint) -> CGPoint {
+                var longitude = point.longitude - first.longitude
+                if longitude > 180 { longitude -= 360 }
+                if longitude < -180 { longitude += 360 }
+                return CGPoint(x: longitude * longitudeScale, y: first.latitude - point.latitude)
+            }
+            let projected = points.map(project)
+            let minX = projected.map(\.x).min() ?? 0, maxX = projected.map(\.x).max() ?? 0
+            let minY = projected.map(\.y).min() ?? 0, maxY = projected.map(\.y).max() ?? 0
+            let inset = 5.0
+            let scale = min((size.width - inset * 2) / max(maxX - minX, 0.000001),
+                            (size.height - inset * 2) / max(maxY - minY, 0.000001))
+            func screen(_ index: Int) -> CGPoint {
+                CGPoint(x: size.width / 2 + (projected[index].x - (minX + maxX) / 2) * scale,
+                        y: size.height / 2 + (projected[index].y - (minY + maxY) / 2) * scale)
+            }
+
+            let step = max(1, points.count / Self.drawnPoints)
+            var path = Path()
+            var lastDrawn: Int?
+            for index in points.indices {
+                let afterGap = index > 0 && points[index].time.timeIntervalSince(points[index - 1].time) > MotorcycleRide.maximumFixGap
+                if afterGap, let last = lastDrawn, last != index - 1 {
+                    // Finish the stretch before the gap where it really ended.
+                    path.addLine(to: screen(index - 1))
+                }
+                guard index == 0 || afterGap || index.isMultiple(of: step) || index == points.count - 1 else { continue }
+                if index == 0 || afterGap { path.move(to: screen(index)) } else { path.addLine(to: screen(index)) }
+                lastDrawn = index
+            }
+            context.stroke(path, with: .color(.teal), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: 44, height: 44)
+        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityHidden(true)
     }
 }
 
