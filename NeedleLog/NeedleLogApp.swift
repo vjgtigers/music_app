@@ -282,6 +282,7 @@ private struct SettingsView: View {
     let library: MusicLibrary
     let rides: RideRecorder
     let player: PlaybackController
+    @AppStorage(MoreRideGraphs.unlockedKey) private var moreGraphsUnlocked = false
     @AppStorage("appearanceMode") private var appearanceMode = AppearanceMode.dark
 
     var body: some View {
@@ -314,6 +315,14 @@ private struct SettingsView: View {
                         }
                         .accessibilityHint("Opens Needle Log’s settings in iOS")
                     }
+                }
+
+                Section {
+                    Toggle("Assume More Graphs Unlocked", isOn: $moreGraphsUnlocked)
+                } header: {
+                    Text("Testing")
+                } footer: {
+                    Text("Treats the subscription for more ride graphs as active, so More graphs opens on ride screens. There’s no real subscription yet.")
                 }
             }
             .navigationTitle("Settings")
