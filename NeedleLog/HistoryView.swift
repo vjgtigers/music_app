@@ -42,11 +42,15 @@ struct HistoryView: View {
                         }
                         LabeledContent("Played this week", value: playbackTime(thisWeek.reduce(0.0) { $0 + $1.secondsListened }))
                         if let top = Self.topTrack(thisWeek), let track = tracks[top.id] {
-                            LabeledContent {
-                                Text(top.plays == 1 ? "1 play" : "\(top.plays.formatted()) plays")
+                            NavigationLink {
+                                SongDetailsView(library: library, track: track)
                             } label: {
-                                Text("Top song this week")
-                                Text(track.title)
+                                LabeledContent {
+                                    Text(top.plays == 1 ? "1 play" : "\(top.plays.formatted()) plays")
+                                } label: {
+                                    Text("Top song this week")
+                                    Text(track.title)
+                                }
                             }
                         }
                         let streak = Self.streak(snapshot.plays)
