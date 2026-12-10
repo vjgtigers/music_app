@@ -1440,6 +1440,11 @@ private struct RideControlsView: View {
     var body: some View {
         VStack(spacing: 20) {
             HStack {
+                TimelineView(.everyMinute) { context in
+                    Text(context.date, format: .dateTime.hour().minute())
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                }
                 Spacer()
                 Button("Done") { dismiss() }
                     .font(.title3.weight(.semibold))
