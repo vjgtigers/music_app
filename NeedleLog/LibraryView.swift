@@ -75,11 +75,28 @@ struct LibraryView: View {
     @ObservedObject var drive: GoogleDriveConnection
     let player: PlaybackController
 
+    /// How many songs, artists, albums and favorites there are. The history folders show none.
+    private var folderCounts: [LibraryFolder: Int] {
+        let tracks = library.snapshot.tracks
+        let trackIDs = Set(tracks.map(\.id))
+        return [
+            .allSongs: tracks.count,
+            .artists: Set(tracks.compactMap { SongGroup.Kind.artist.name(of: $0) }).count,
+            .albums: Set(tracks.compactMap { SongGroup.Kind.album.name(of: $0) }).count,
+            .favorites: library.snapshot.favoriteTrackIDs.filter(trackIDs.contains).count,
+        ]
+    }
+
     var body: some View {
         NavigationStack {
+            let counts = folderCounts
             List(LibraryFolder.allCases) { folder in
                 NavigationLink(value: folder) {
-                    Label(folder.rawValue, systemImage: folder.icon)
+                    LabeledContent {
+                        if let count = counts[folder] { Text(count.formatted()) }
+                    } label: {
+                        Label(folder.rawValue, systemImage: folder.icon)
+                    }
                 }
             }
             .navigationTitle("Library")
