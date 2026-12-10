@@ -12,6 +12,8 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
     static let opensRideControlsKey = "opensRideControlsOnStart"
     /// The setting that starts music when recording starts.
     static let startsMusicKey = "startsMusicWithRides"
+    /// The setting that pauses the music when a ride finishes.
+    static let pausesMusicKey = "pausesMusicAfterRides"
     /// The setting that reads out the distance every so many miles while recording. 0 turns it off.
     static let announcedMilesKey = "announcedMilesDuringRides"
 
@@ -97,6 +99,7 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         rides.insert(ride, at: 0)
         persist(ride)
         updateScreenLock()
+        if UserDefaults.standard.bool(forKey: Self.pausesMusicKey) { PlaybackController.current?.pauseAfterRide() }
         // Saves how far into the playing song you are, so the ride's song list includes it however the ride ended:
         // in the app, from Siri, or because location access was turned off.
         PlaybackController.current?.checkpoint()

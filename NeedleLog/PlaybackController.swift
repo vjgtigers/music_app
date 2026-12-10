@@ -348,6 +348,11 @@ final class PlaybackController: ObservableObject {
         setFadeLevel(1)
     }
 
+    /// Pauses when a ride finishes, with that turned on in Rides.
+    func pauseAfterRide() {
+        pause(origin: .app)
+    }
+
     func togglePlayback(origin: ListeningOrigin = .app) {
         if isPlaying { pause(origin: origin) } else { resume(origin: origin) }
     }

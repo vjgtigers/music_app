@@ -23,6 +23,7 @@ struct RidesView: View {
     @AppStorage(PlaybackController.announcesSongsKey) private var announcesSongs = false
     @AppStorage(RideRecorder.opensRideControlsKey) private var opensRideControlsOnStart = false
     @AppStorage(RideRecorder.startsMusicKey) private var startsMusic = false
+    @AppStorage(RideRecorder.pausesMusicKey) private var pausesMusic = false
     @AppStorage(RideRecorder.announcedMilesKey) private var announcedMiles = 0
 
     var body: some View {
@@ -91,6 +92,10 @@ struct RidesView: View {
                     Toggle(isOn: $startsMusic) {
                         Text("Play Music When Recording Starts")
                         Text("Carries on with what was paused, or shuffles your library.")
+                    }
+                    Toggle(isOn: $pausesMusic) {
+                        Text("Pause Music When Recording Finishes")
+                        Text("Pauses once the ride is saved, however it finished.")
                     }
                     Toggle(isOn: $announcesSongs) {
                         Text("Announce Songs While Recording")
