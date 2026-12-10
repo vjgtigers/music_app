@@ -127,6 +127,8 @@ struct SongCountFooter: View {
     let count: Int
     /// The songs' total length, shown after the count when given.
     var duration: TimeInterval? = nil
+    /// Shown last, such as when the songs will finish.
+    var note: String? = nil
 
     static func text(for count: Int) -> String {
         count == 1 ? "1 song" : "\(count.formatted()) songs"
@@ -134,7 +136,7 @@ struct SongCountFooter: View {
 
     var body: some View {
         let length = duration.flatMap { $0 >= 60 ? Duration.seconds($0).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)) : nil }
-        Text([Self.text(for: count), length].compactMap { $0 }.joined(separator: " · "))
+        Text([Self.text(for: count), length, note].compactMap { $0 }.joined(separator: " · "))
             .font(.footnote)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)
@@ -339,7 +341,7 @@ struct NowPlayingView: View {
                     if !tracks.isEmpty {
                         // A song whose length isn't known yet would make the total wrong, so it's left out then.
                         let length = tracks.contains { $0.duration <= 0 } ? nil : tracks.reduce(0) { $0 + $1.duration }
-                        SongCountFooter(count: tracks.count, duration: length)
+                        SongCountFooter(count: tracks.count, duration: length, note: queueEndTime(tracks))
                             .padding(.vertical, 16)
                     }
                 }
@@ -379,6 +381,17 @@ struct NowPlayingView: View {
             centeredTrackID = player.currentTrack?.id
             draggedPosition = nil
         }
+    }
+
+    /// When the queue will finish if it keeps playing, or nil when that isn't known: while paused, repeating, or
+    /// with a song whose length isn't known yet.
+    private func queueEndTime(_ tracks: [Track]) -> String? {
+        guard player.isPlaying, player.repeatMode == .off, player.duration > 0,
+              let index = player.currentQueueIndex else { return nil }
+        let upcoming = tracks.dropFirst(index + 1)
+        guard !upcoming.contains(where: { $0.duration <= 0 }) else { return nil }
+        let remaining = max(0, player.duration - player.position) + upcoming.reduce(0) { $0 + $1.duration }
+        return "ends at " + Date.now.addingTimeInterval(remaining).formatted(date: .omitted, time: .shortened)
     }
 
     private func playbackPanel(for track: Track) -> some View {
