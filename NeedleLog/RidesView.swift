@@ -462,6 +462,12 @@ private struct RideMapSheet: View {
                     Marker("Finish", systemImage: "flag.checkered", coordinate: Self.coordinate(finish))
                         .tint(.red)
                 }
+                // Where the ride's top GPS speed was measured.
+                if let topSpeed = ride.topSpeed, topSpeed > 0,
+                   let fastest = ride.points.first(where: { $0.speed == topSpeed }) {
+                    Marker(rideSpeed(topSpeed), systemImage: "gauge.with.needle", coordinate: Self.coordinate(fastest))
+                        .tint(.orange)
+                }
             }
             .mapControls {
                 MapCompass()
