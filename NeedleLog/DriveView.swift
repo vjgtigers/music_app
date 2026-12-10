@@ -123,6 +123,11 @@ private struct DriveFolderView: View {
     @State private var isLoading = false
     @State private var issue: String?
 
+    private var isComputers: Bool { id == DriveFile.computers.id }
+
+    /// My Drive opens Drive's Computers section from the top of its folder list, once My Drive has loaded.
+    private var showsComputers: Bool { id == "root" && files != nil }
+
     var body: some View {
         let folders = (files ?? []).filter(\.isFolder)
         let songs = (files ?? []).filter { !$0.isFolder }
@@ -137,10 +142,17 @@ private struct DriveFolderView: View {
             if let issue, files != nil {
                 Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
-            if !folders.isEmpty {
+            if !folders.isEmpty || showsComputers {
                 Section("Folders") {
+                    if showsComputers {
+                        NavigationLink(value: DriveFile.computers) {
+                            Label(DriveFile.computers.name, systemImage: "laptopcomputer")
+                        }
+                    }
                     ForEach(folders) { folder in
-                        NavigationLink(value: folder) { Label(folder.name, systemImage: "folder") }
+                        NavigationLink(value: folder) {
+                            Label(folder.name, systemImage: isComputers ? "laptopcomputer" : "folder")
+                        }
                     }
                 }
             }
@@ -166,8 +178,13 @@ private struct DriveFolderView: View {
                 }
             } else if files == nil {
                 ProgressView("Loading folder…")
-            } else if files?.isEmpty == true && issue == nil {
-                ContentUnavailableView("No music or folders", systemImage: "folder")
+            } else if files?.isEmpty == true && issue == nil && !showsComputers {
+                if isComputers {
+                    ContentUnavailableView("No computers", systemImage: "laptopcomputer", description:
+                        Text("Folders that Google Drive for desktop backs up from a computer appear here."))
+                } else {
+                    ContentUnavailableView("No music or folders", systemImage: "folder")
+                }
             }
         }
         .navigationTitle(name)
@@ -279,7 +296,12 @@ private struct DriveFolderView: View {
         defer { isLoading = false }
         do {
             let token = try await connection.accessToken(for: account.id)
-            let contents = try await GoogleDriveAPI.contents(of: id, token: token)
+            let contents: [DriveFile]
+            if isComputers {
+                contents = try await GoogleDriveAPI.computers(token: token)
+            } else {
+                contents = try await GoogleDriveAPI.contents(of: id, token: token)
+            }
             try Task.checkCancellation()
             guard connection.account?.id == account.id else { return }
             files = contents.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -300,4 +322,10 @@ private struct DriveFolderView: View {
               artist: nil, album: nil, duration: 0,
               driveSource: DriveSource(accountID: account.id, fileID: file.id, mimeType: file.mimeType))
     }
+}
+
+private extension DriveFile {
+    /// Opens Drive's Computers section, which has no folder ID of its own. The ID can't match a real Drive ID.
+    static let computers = DriveFile(id: "needlelog:computers", name: "Computers",
+                                     mimeType: DriveFile.folderMimeType, capabilities: nil)
 }

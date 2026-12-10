@@ -10,7 +10,9 @@ struct DriveFile: Decodable, Identifiable, Hashable {
         let canDownload: Bool?
     }
 
-    var isFolder: Bool { mimeType == "application/vnd.google-apps.folder" }
+    static let folderMimeType = "application/vnd.google-apps.folder"
+
+    var isFolder: Bool { mimeType == Self.folderMimeType }
     var canStream: Bool { capabilities?.canDownload != false }
 
     var isPlayableMedia: Bool {
@@ -53,35 +55,84 @@ enum GoogleDriveAPI {
     }()
 
     private struct ListPage: Decodable {
-        let files: [DriveFile]?
+        let files: [ListedFile]?
         let nextPageToken: String?
     }
+
+    /// An entry as Drive lists it. A shortcut carries the ID and type of the file or folder it points to.
+    private struct ListedFile: Decodable {
+        let id: String
+        let name: String
+        let mimeType: String
+        let parents: [String]?
+        let capabilities: DriveFile.Capabilities?
+        let shortcutDetails: ShortcutDetails?
+
+        struct ShortcutDetails: Decodable {
+            let targetId: String?
+            let targetMimeType: String?
+        }
+
+        /// The entry to show. A shortcut becomes the file or folder it points to, under the shortcut's name.
+        var resolved: DriveFile? {
+            guard mimeType == "application/vnd.google-apps.shortcut" else {
+                return DriveFile(id: id, name: name, mimeType: mimeType, capabilities: capabilities)
+            }
+            guard let targetID = shortcutDetails?.targetId, let targetType = shortcutDetails?.targetMimeType else {
+                return nil
+            }
+            // The target's download permission isn't listed with the shortcut, so playback reports it if refused.
+            return DriveFile(id: targetID, name: name, mimeType: targetType, capabilities: nil)
+        }
+    }
+
+    private static let listFields =
+        "nextPageToken,files(id,name,mimeType,parents,capabilities(canDownload),shortcutDetails(targetId,targetMimeType))"
 
     struct MediaChunk {
         let data: Data
         let resourceLength: Int64
     }
 
+    /// The folders and playable files in a folder. Shortcuts to folders and songs are listed as their targets.
     static func contents(of folderID: String, token: String) async throws -> [DriveFile] {
         let parent = folderID.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
-        var files: [DriveFile] = []
+        let listed = try await list(query: "'\(parent)' in parents and trashed = false", pageSize: 200, token: token)
+        var seenIDs: Set<String> = []
+        // A folder can hold both a song and a shortcut to it, so each target is listed once.
+        return listed.compactMap(\.resolved).filter { file in
+            (file.isFolder || file.isPlayableMedia) && seenIDs.insert(file.id).inserted
+        }
+    }
+
+    /// The top-level folders of Drive's Computers section, which Google Drive for desktop backs up.
+    /// Drive has no folder ID or documented query for that section. Each computer's folder sits outside My Drive,
+    /// so, as other Drive tools do, they are found as folders you own that have no parent folder.
+    static func computers(token: String) async throws -> [DriveFile] {
+        let query = "mimeType = '\(DriveFile.folderMimeType)' and 'me' in owners and trashed = false"
+        let listed = try await list(query: query, pageSize: 1000, token: token)
+        return listed.filter { $0.parents?.isEmpty ?? true }.compactMap(\.resolved)
+    }
+
+    private static func list(query: String, pageSize: Int, token: String) async throws -> [ListedFile] {
+        var files: [ListedFile] = []
         var pageToken: String?
         repeat {
             try Task.checkCancellation()
-            var query = [
-                URLQueryItem(name: "q", value: "'\(parent)' in parents and trashed = false"),
-                URLQueryItem(name: "fields", value: "nextPageToken,files(id,name,mimeType,capabilities(canDownload))"),
-                URLQueryItem(name: "pageSize", value: "200"),
+            var parameters = [
+                URLQueryItem(name: "q", value: query),
+                URLQueryItem(name: "fields", value: listFields),
+                URLQueryItem(name: "pageSize", value: String(pageSize)),
                 URLQueryItem(name: "supportsAllDrives", value: "true"),
                 URLQueryItem(name: "includeItemsFromAllDrives", value: "true")
             ]
-            if let pageToken { query.append(URLQueryItem(name: "pageToken", value: pageToken)) }
-            let request = try authorizedRequest(to: filesURL, query: query, token: token)
+            if let pageToken { parameters.append(URLQueryItem(name: "pageToken", value: pageToken)) }
+            let request = try authorizedRequest(to: filesURL, query: parameters, token: token)
             let (data, response) = try await session.data(for: request)
             guard let response = response as? HTTPURLResponse else { throw DriveError.invalidResponse }
             guard response.statusCode == 200 else { throw error(for: response.statusCode) }
             let page = try JSONDecoder().decode(ListPage.self, from: data)
-            files.append(contentsOf: (page.files ?? []).filter { $0.isFolder || $0.isPlayableMedia })
+            files.append(contentsOf: page.files ?? [])
             pageToken = page.nextPageToken.flatMap { $0.isEmpty ? nil : $0 }
         } while pageToken != nil
         return files
