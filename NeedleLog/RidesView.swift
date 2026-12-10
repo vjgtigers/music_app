@@ -14,6 +14,7 @@ struct RidesView: View {
     @ObservedObject var library: MusicLibrary
     let player: PlaybackController
     @State private var rideToDelete: MotorcycleRide?
+    @State private var confirmsFinish = false
 
     var body: some View {
         NavigationStack {
@@ -24,11 +25,22 @@ struct RidesView: View {
                             LabeledContent("Elapsed time", value: playbackTime(ride.elapsed(through: context.date)))
                         }
                         LabeledContent("Distance", value: rideDistance(ride.distance))
-                        if ride.points.isEmpty { Text("Waiting for GPS…").foregroundStyle(.secondary) }
-                        Button("Finish Ride", role: .destructive) {
-                            recorder.finish()
-                            player.checkpoint()
+                        if ride.points.isEmpty {
+                            Text("Waiting for GPS…").foregroundStyle(.secondary)
+                        } else {
+                            LabeledContent("Current GPS speed", value: rideSpeed(ride.points.last?.usableSpeed))
+                            LabeledContent("Top GPS speed", value: rideSpeed(ride.topSpeed))
                         }
+                        Button("Finish Ride", role: .destructive) { confirmsFinish = true }
+                            .confirmationDialog("Finish this ride?", isPresented: $confirmsFinish, titleVisibility: .visible) {
+                                Button("Finish Ride", role: .destructive) {
+                                    recorder.finish()
+                                    player.checkpoint()
+                                }
+                                Button("Keep Recording", role: .cancel) {}
+                            } message: {
+                                Text("Recording stops and the ride is saved. A finished ride can’t be continued.")
+                            }
                     } else if recorder.isStarting {
                         ProgressView("Waiting for location permission…")
                         Button("Cancel") { recorder.cancelStart() }
