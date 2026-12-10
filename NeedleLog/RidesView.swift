@@ -113,6 +113,14 @@ struct RidesView: View {
             }
             .navigationTitle("Rides")
             .popsToRoot()
+            // A tap you can feel when recording starts and stops.
+            .sensoryFeedback(trigger: recorder.activeRide?.id) { old, new in
+                switch (old, new) {
+                case (nil, _?): .start
+                case (_?, nil): .stop
+                default: nil
+                }
+            }
             .confirmationDialog(
                 "Delete this ride?",
                 isPresented: Binding(get: { rideToDelete != nil }, set: { if !$0 { rideToDelete = nil } }),
