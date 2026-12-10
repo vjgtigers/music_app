@@ -1,4 +1,5 @@
 import Charts
+import MapKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -135,6 +136,7 @@ private struct RideDetailView: View {
     @AppStorage(MoreRideGraphs.unlockedKey) private var moreGraphsUnlocked = false
     @State private var showsSubscribePrompt = false
     @State private var showsRename = false
+    @State private var showsMap = false
     @State private var draftName = ""
     /// The name just saved here, shown until the ride passed in catches up. The outer nil means none was saved.
     @State private var savedName: String??
@@ -160,6 +162,11 @@ private struct RideDetailView: View {
             if ride.points.count > 1 {
                 Section("Route") {
                     RideTrace(points: ride.points).frame(height: 180)
+                    Button {
+                        showsMap = true
+                    } label: {
+                        Label("View on Map", systemImage: "map")
+                    }
                     if moreGraphsUnlocked {
                         NavigationLink {
                             RideGraphsView(ride: ride, history: history, isDemo: isDemo)
@@ -226,6 +233,9 @@ private struct RideDetailView: View {
                 }
             }
         }
+        .sheet(isPresented: $showsMap) {
+            RideMapSheet(ride: ride, title: isDemo ? "Demo ride" : (name ?? ride.startedAt.formatted(date: .abbreviated, time: .omitted)))
+        }
         .alert("Rename Ride", isPresented: $showsRename) {
             TextField("Ride name", text: $draftName)
             Button("Save") {
@@ -257,6 +267,60 @@ private struct RideDetailView: View {
                 Text("\(playbackTime(sample.time.timeIntervalSince(ride.startedAt))) into the ride")
             }
         }
+    }
+}
+
+/// The ride's route on a map, with where it started and finished. It opens as a sheet so the mini-player and tab bar
+/// don't cover the map's controls.
+private struct RideMapSheet: View {
+    let ride: MotorcycleRide
+    let title: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Map(initialPosition: .automatic) {
+                ForEach(Array(Self.segments(of: ride).enumerated()), id: \.offset) { _, coordinates in
+                    MapPolyline(coordinates: coordinates)
+                        .stroke(Color.teal, lineWidth: 4)
+                }
+                if let start = ride.points.first {
+                    Marker("Start", systemImage: "flag", coordinate: Self.coordinate(start))
+                        .tint(.green)
+                }
+                if ride.points.count > 1, let finish = ride.points.last {
+                    Marker("Finish", systemImage: "flag.checkered", coordinate: Self.coordinate(finish))
+                        .tint(.red)
+                }
+            }
+            .mapControls {
+                MapCompass()
+                MapScaleView()
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private static func coordinate(_ point: RidePoint) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)
+    }
+
+    /// The route split wherever GPS dropped out, so the map doesn't draw a straight line across the gap.
+    private static func segments(of ride: MotorcycleRide) -> [[CLLocationCoordinate2D]] {
+        var segments: [[CLLocationCoordinate2D]] = []
+        for (index, point) in ride.points.enumerated() {
+            if index == 0 || point.time.timeIntervalSince(ride.points[index - 1].time) > MotorcycleRide.maximumFixGap {
+                segments.append([])
+            }
+            segments[segments.count - 1].append(coordinate(point))
+        }
+        return segments.filter { $0.count > 1 }
     }
 }
 
