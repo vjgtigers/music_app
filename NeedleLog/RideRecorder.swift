@@ -309,6 +309,12 @@ struct NeedleLogShortcuts: AppShortcutsProvider {
             systemImageName: "location.fill"
         )
         AppShortcut(
+            intent: ShuffleSongsIntent(),
+            phrases: ["Shuffle \(\.$songs) in \(.applicationName)", "Shuffle my \(\.$songs) with \(.applicationName)"],
+            shortTitle: "Shuffle Songs",
+            systemImageName: "shuffle"
+        )
+        AppShortcut(
             intent: FinishRideIntent(),
             phrases: ["Finish my ride in \(.applicationName)", "Stop recording my ride with \(.applicationName)"],
             shortTitle: "Finish Ride",

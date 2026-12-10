@@ -1,3 +1,4 @@
+import AppIntents
 import AVFoundation
 import Combine
 import Foundation
@@ -6,6 +7,8 @@ import MediaPlayer
 @MainActor
 final class PlaybackController: ObservableObject {
     static let maxPlaylistPreloadCount = 3
+    /// The app's player, for shortcuts, which run outside the app's views.
+    private(set) static weak var current: PlaybackController?
 
     @Published private(set) var currentTrack: Track?
     @Published private(set) var isPlaying = false
@@ -142,6 +145,19 @@ final class PlaybackController: ObservableObject {
         }
         registerSystemControls()
         observeAudioSession()
+        Self.current = self
+    }
+
+    /// Plays every playable song, or only favorites, shuffled as a new queue. Returns how many songs were queued.
+    @discardableResult
+    func shuffleLibrary(favoritesOnly: Bool) -> Int {
+        let favorites = Set(library.snapshot.favoriteTrackIDs)
+        let tracks = library.snapshot.tracks
+            .filter { (!favoritesOnly || favorites.contains($0.id)) && $0.canPlay(inDriveAccount: drive.account?.id) }
+            .shuffled()
+        guard let first = tracks.first else { return 0 }
+        play(first, in: tracks)
+        return tracks.count
     }
 
     deinit {
@@ -1424,5 +1440,44 @@ private final class SongAnnouncer: NSObject, AVSpeechSynthesizerDelegate {
         // A newer announcement that's still to come keeps the music lowered.
         guard !synthesizer.isSpeaking else { return }
         onSpeakingChanged?(false)
+    }
+}
+
+/// Which songs the Shuffle Songs shortcut plays.
+enum ShuffledSongs: String, AppEnum {
+    case allSongs
+    case favorites
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Songs"
+    static let caseDisplayRepresentations: [ShuffledSongs: DisplayRepresentation] = [
+        .allSongs: "All Songs",
+        .favorites: "Favorites",
+    ]
+}
+
+/// Shuffles the library or favorites hands-free, such as from Siri before a ride.
+struct ShuffleSongsIntent: AppIntent {
+    static let title: LocalizedStringResource = "Shuffle Songs"
+    static let description = IntentDescription("Shuffles all your songs, or only your favorites, in Needle Log.")
+    // Playback is started from the app, which makes sure its player and library are loaded.
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Songs", default: .allSongs)
+    var songs: ShuffledSongs
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        // When the shortcut launches the app, its player is made a moment later.
+        for _ in 0..<30 where PlaybackController.current == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard let player = PlaybackController.current else {
+            return .result(dialog: "Needle Log isn’t ready yet. Try again in a moment.")
+        }
+        let count = player.shuffleLibrary(favoritesOnly: songs == .favorites)
+        if count == 0 {
+            return .result(dialog: songs == .favorites ? "You don’t have any favorites to play yet." : "There are no songs to play yet.")
+        }
+        return .result(dialog: "Shuffling \(SongCountFooter.text(for: count)).")
     }
 }
