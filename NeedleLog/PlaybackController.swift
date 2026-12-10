@@ -1476,6 +1476,22 @@ struct FavoriteCurrentSongIntent: AppIntent {
     }
 }
 
+/// Tells you which song is playing, hands-free, such as during a ride. It runs without opening the app.
+struct CurrentSongIntent: AppIntent {
+    static let title: LocalizedStringResource = "What’s Playing"
+    static let description = IntentDescription("Tells you which song is playing in Needle Log.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let player = PlaybackController.current, let track = player.currentTrack else {
+            return .result(dialog: "Nothing is playing in Needle Log.")
+        }
+        let artist = track.artist?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let song = artist.isEmpty ? track.title : "\(track.title) by \(artist)"
+        return .result(dialog: "\(player.isPlaying ? "" : "Paused: ")\(song).")
+    }
+}
+
 /// Which songs the Shuffle Songs shortcut plays.
 enum ShuffledSongs: String, AppEnum {
     case allSongs

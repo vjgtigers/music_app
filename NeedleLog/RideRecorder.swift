@@ -314,6 +314,20 @@ struct FinishRideIntent: AppIntent {
 
 /// Siri runs a shortcut only when what's said matches one of its phrases, nearly word for word
 /// unless the build includes flexible-matching assets, so each one lists the likely wordings.
+/// Tells you how the ride being recorded is going, hands-free. It runs without opening the app.
+struct RideStatusIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ride Status"
+    static let description = IntentDescription("Tells you the distance, time and top speed of the ride Needle Log is recording.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let ride = RideRecorder.current?.activeRide else {
+            return .result(dialog: "No ride is being recorded.")
+        }
+        return .result(dialog: "\(ride.spokenStatus(at: .now))")
+    }
+}
+
 struct NeedleLogShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -327,6 +341,18 @@ struct NeedleLogShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Start Ride",
             systemImageName: "location.fill"
+        )
+        AppShortcut(
+            intent: RideStatusIntent(),
+            phrases: [
+                "How's my ride in \(.applicationName)",
+                "How is my ride going in \(.applicationName)",
+                "How far have I ridden in \(.applicationName)",
+                "How long have I been riding in \(.applicationName)",
+                "Ride status in \(.applicationName)",
+            ],
+            shortTitle: "Ride Status",
+            systemImageName: "speedometer"
         )
         AppShortcut(
             intent: ShuffleSongsIntent(),
@@ -354,6 +380,18 @@ struct NeedleLogShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Favorite Song",
             systemImageName: "heart"
+        )
+        AppShortcut(
+            intent: CurrentSongIntent(),
+            phrases: [
+                "What's playing in \(.applicationName)",
+                "What song is this in \(.applicationName)",
+                "What song is playing in \(.applicationName)",
+                "What's this song in \(.applicationName)",
+                "What am I listening to in \(.applicationName)",
+            ],
+            shortTitle: "What’s Playing",
+            systemImageName: "music.note"
         )
         AppShortcut(
             intent: FinishRideIntent(),

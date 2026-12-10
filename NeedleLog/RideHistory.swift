@@ -571,6 +571,36 @@ extension MotorcycleRide {
         return "\"" + (startsFormula ? "'" + value : value).replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
+    /// Sentences for Siri to read aloud about a ride being recorded, such as
+    /// "12.3 miles in 1 hour 5 minutes. Top speed 61 miles per hour."
+    func spokenStatus(at date: Date) -> String {
+        let miles = distance / 1_609.344
+        var sentences = [miles.formatted(.number.precision(.fractionLength(1))) + " miles in "
+                         + Self.spokenDuration(elapsed(through: date)) + "."]
+        if let topSpeed {
+            sentences.append("Top speed " + (topSpeed * 3_600 / 1_609.344).formatted(.number.precision(.fractionLength(0)))
+                             + " miles per hour.")
+        }
+        if let last = points.last {
+            // As on the Rides screen, a long silence means the GPS signal is weak or lost.
+            let silence = date.timeIntervalSince(last.time)
+            if silence > Self.maximumSpeedGap { sentences.append("No GPS fix for " + Self.spokenDuration(silence) + ".") }
+        } else {
+            sentences.append("Waiting for GPS.")
+        }
+        return sentences.joined(separator: " ")
+    }
+
+    /// "under a minute", "1 minute", "2 hours 5 minutes".
+    private static func spokenDuration(_ seconds: TimeInterval) -> String {
+        let minutes = Int(max(0, seconds) / 60)
+        guard minutes > 0 else { return "under a minute" }
+        func count(_ value: Int, _ unit: String) -> String { "\(value) \(unit)" + (value == 1 ? "" : "s") }
+        let hours = minutes / 60, rest = minutes % 60
+        if hours == 0 { return count(rest, "minute") }
+        return rest == 0 ? count(hours, "hour") : count(hours, "hour") + " " + count(rest, "minute")
+    }
+
     private static func xmlEscaped(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")

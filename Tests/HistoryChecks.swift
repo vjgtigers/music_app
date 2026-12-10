@@ -116,6 +116,7 @@ struct HistoryChecks {
         try checkRideGraphs()
         try checkRideGPX()
         checkRideSummaryCSV()
+        checkSpokenRideStatus()
         checkRoadComparisons()
         checkRideReplay()
         print("Listening history, Drive range, and ride checks passed.")
@@ -390,6 +391,22 @@ struct HistoryChecks {
         let expected = ride.id.uuidString
             + #","'=Quote ""run""",2023-11-14T22:13:20Z,2023-11-14T22:13:50Z,0.14,30,20,24.9,24.6,3"#
         precondition(lines[1] == expected, "Write a ride's name safely, its times in UTC, and its distance and speeds in miles")
+    }
+
+    private static func checkSpokenRideStatus() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        var ride = MotorcycleRide(startedAt: start)
+        precondition(ride.spokenStatus(at: start.addingTimeInterval(5)) == "0.0 miles in under a minute. Waiting for GPS.",
+                     "Say the ride is waiting for GPS before its first fix")
+        for (seconds, latitude) in [(0.0, 40.0), (10.0, 40.001), (20.0, 40.002)] {
+            ride.append(RidePoint(time: start.addingTimeInterval(seconds), latitude: latitude, longitude: -75,
+                                  horizontalAccuracy: 4, speed: 11, altitude: nil))
+        }
+        precondition(ride.spokenStatus(at: start.addingTimeInterval(25)) == "0.1 miles in under a minute. Top speed 25 miles per hour.",
+                     "Say the distance, time and top speed in words")
+        precondition(ride.spokenStatus(at: start.addingTimeInterval(3_920))
+                     == "0.1 miles in 1 hour 5 minutes. Top speed 25 miles per hour. No GPS fix for 1 hour 5 minutes.",
+                     "Say hours and minutes, and how long the GPS has been silent")
     }
 
     private static func checkRideGPX() throws {
