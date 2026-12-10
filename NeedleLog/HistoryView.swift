@@ -79,6 +79,18 @@ struct HistoryView: View {
                                 historyRow(play, track: tracks[play.trackID])
                             }
                             .listRowInsets(SongListLabel.rowInsets)
+                            .swipeActions(edge: .leading) {
+                                if let track = tracks[play.trackID] {
+                                    Button("Play Next", systemImage: "text.insert") { player.playAfterCurrent([track]) }
+                                        .tint(.indigo)
+                                }
+                            }
+                            .swipeActions(edge: .trailing) {
+                                if let track = tracks[play.trackID] {
+                                    Button("Add to Queue", systemImage: "text.append") { player.addToQueue([track]) }
+                                        .tint(.teal)
+                                }
+                            }
                         }
                     } header: {
                         HStack {
