@@ -452,6 +452,10 @@ struct NowPlayingView: View {
         .buttonStyle(.plain)
         .font(.title2)
         .frame(maxWidth: .infinity)
+        .overlay(alignment: .leading) {
+            SleepTimerMenu(end: player.sleepTimerEnd, atEndOfSong: player.sleepsAtEndOfSong, player: player)
+                .equatable()
+        }
         .overlay(alignment: .trailing) { favoriteButton }
     }
 
@@ -475,7 +479,52 @@ struct NowPlayingView: View {
     }
 }
 
-/// Moves the dragged song into each row it passes over, so the queue shows the new order while dragging.
+/// Pauses playback after a while or at the end of the song. Like `QueueRow`, it compares only what it shows, so the
+/// open menu isn't rebuilt, and doesn't flash, each time the playing song's time moves.
+private struct SleepTimerMenu: View, Equatable {
+    let end: Date?
+    let atEndOfSong: Bool
+    let player: PlaybackController
+
+    private static let minuteChoices = [15, 30, 45, 60]
+
+    static func == (lhs: SleepTimerMenu, rhs: SleepTimerMenu) -> Bool {
+        lhs.end == rhs.end && lhs.atEndOfSong == rhs.atEndOfSong && lhs.player === rhs.player
+    }
+
+    var body: some View {
+        let isOn = end != nil || atEndOfSong
+        Menu {
+            if isOn {
+                Text(status)
+                Button("Turn Off Sleep Timer", systemImage: "xmark") { player.cancelSleepTimer() }
+            }
+            Section("Pause playback") {
+                ForEach(Self.minuteChoices, id: \.self) { minutes in
+                    Button(minutes == 60 ? "In 1 hour" : "In \(minutes) minutes") {
+                        player.setSleepTimer(after: TimeInterval(minutes * 60))
+                    }
+                }
+                Button("When This Song Ends") { player.setSleepTimerToEndOfSong() }
+            }
+        } label: {
+            Image(systemName: isOn ? "moon.zzz.fill" : "moon.zzz")
+                .font(.title2)
+                .foregroundStyle(isOn ? Color.teal : Color.secondary)
+                .frame(width: 48, height: 48)
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Sleep timer")
+        .accessibilityValue(isOn ? status : "Off")
+    }
+
+    private var status: String {
+        if let end { return "Pauses at \(end.formatted(date: .omitted, time: .shortened))" }
+        return "Stops when this song ends"
+    }
+}
+
 /// One song in the queue. The queue screen updates several times a second while a song plays, as its time moves.
 /// Comparing rows by their song and place lets SwiftUI skip redrawing rows that haven't changed, which also keeps
 /// an open ⋯ menu from being rebuilt, and flashing, on every update.
@@ -533,6 +582,7 @@ private struct QueueRow: View, Equatable {
     }
 }
 
+/// Moves the dragged song into each row it passes over, so the queue shows the new order while dragging.
 private struct QueueReorderDropDelegate: DropDelegate {
     let targetIndex: Int
     @Binding var draggedIndex: Int?

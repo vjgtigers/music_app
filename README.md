@@ -5,6 +5,7 @@ Needle Log plays audio files from an offline library or Google Drive on iPhone. 
 - Import multiple audio files through Files and search songs by title, artist, or album.
 - In **Drive**, browse folders under My Drive and stream supported audio files in order. **Computers** at the top of My Drive opens folders that Google Drive for desktop backs up from a computer, and shortcuts open the folder or song they point to. Drive tracks start playing as the player receives and buffers audio. They don’t add a downloaded copy to the offline library.
 - Play, pause, seek, and move through the displayed list. Background audio and Lock Screen controls are configured in the iOS target.
+- The moon button in the queue sets a sleep timer that pauses playback after 15, 30, 45, or 60 minutes, or when the current song ends.
 - Tap a session in **History** for the exact recorded timestamps, listening time, coverage, and playback timeline. Pause and resume stay in one session. Replaying a track creates a new session.
 - In **History**, use the export button for **Play summaries**, **Playback events**, or **Listened segments**. All three CSVs share `play_id`, and timestamps are in UTC.
 

@@ -13,6 +13,10 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var duration: TimeInterval = 0
     @Published private(set) var showsBuffering = false
     @Published var playbackIssue: String?
+    /// When the sleep timer pauses playback, or nil when no timed sleep timer is set.
+    @Published private(set) var sleepTimerEnd: Date?
+    /// True when the sleep timer stops playback as the current song ends.
+    @Published private(set) var sleepsAtEndOfSong = false
 
     private let library: MusicLibrary
     private let drive: GoogleDriveConnection
@@ -63,6 +67,7 @@ final class PlaybackController: ObservableObject {
     private var startPosition: TimeInterval?
     /// True while playback is paused by an audio interruption, such as a call, that it may come back from.
     private var pausedByInterruption = false
+    private var sleepTask: Task<Void, Never>?
 
     private static let silenceTrimsKey = "songSilenceTrims"
 
@@ -116,6 +121,7 @@ final class PlaybackController: ObservableObject {
     }
 
     deinit {
+        sleepTask?.cancel()
         bufferingIndicatorTask?.cancel()
         artworkTask?.cancel()
         if let timeObserver, let timeObserverPlayer { timeObserverPlayer.removeTimeObserver(timeObserver) }
@@ -177,6 +183,42 @@ final class PlaybackController: ObservableObject {
         guard enabled else { return }
         prepareSilenceTrims()
         applyLeadingTrimIfNeeded()
+    }
+
+    /// Pauses playback after `duration`, replacing any sleep timer already set.
+    func setSleepTimer(after duration: TimeInterval) {
+        cancelSleepTimer()
+        sleepTimerEnd = .now.addingTimeInterval(duration)
+        sleepTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(duration))
+            guard !Task.isCancelled else { return }
+            self?.sleepTimerEnded()
+        }
+    }
+
+    /// Stops playback when the current song ends, replacing any sleep timer already set.
+    func setSleepTimerToEndOfSong() {
+        cancelSleepTimer()
+        sleepsAtEndOfSong = true
+        // The queue player would go straight on to a song it has already lined up. Once it has started that song,
+        // the timer applies to it instead.
+        if !isMidTransition {
+            discardGaplessNext()
+            gaplessAttemptedIndex = nil
+        }
+    }
+
+    func cancelSleepTimer() {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepTimerEnd = nil
+        sleepsAtEndOfSong = false
+    }
+
+    private func sleepTimerEnded() {
+        sleepTask = nil
+        sleepTimerEnd = nil
+        pause(origin: .system)
     }
 
     func togglePlayback(origin: ListeningOrigin = .app) {
@@ -361,6 +403,8 @@ final class PlaybackController: ObservableObject {
     private func resume(origin: ListeningOrigin) {
         // Playing again by any means settles an interruption, so its end won't start playback a second time.
         pausedByInterruption = false
+        // A timer that ran out while the app was suspended could otherwise pause the playback starting now.
+        if let sleepTimerEnd, sleepTimerEnd <= .now { cancelSleepTimer() }
         // A song restored from the last session loads its audio, at the saved spot, the first time it is played.
         if audio.currentItem == nil, currentTrack != nil, !isPlaying, let startPosition {
             start(at: queueIndex, in: queue, fromPlaylist: isPlaylistQueue, cause: .resumedSession, origin: origin,
@@ -604,7 +648,9 @@ final class PlaybackController: ObservableObject {
         saveResumeState(includingQueue: false)
         updatePlayerState()
 
-        if reachedEnd && hasNext {
+        let sleeps = reachedEnd && sleepsAtEndOfSong
+        if sleeps { sleepsAtEndOfSong = false }
+        if reachedEnd && hasNext && !sleeps {
             start(at: queueIndex + 1, in: queue, fromPlaylist: isPlaylistQueue, cause: .autoplay, origin: .system)
         } else {
             releaseAudioSession()
@@ -722,7 +768,7 @@ final class PlaybackController: ObservableObject {
 
     /// Queues the next song behind the current one shortly before the current one ends.
     private func prepareGaplessNextIfNeeded() {
-        guard usesGaplessPlayer, gaplessNext == nil, hasNext, gaplessAttemptedIndex != queueIndex + 1,
+        guard usesGaplessPlayer, gaplessNext == nil, hasNext, gaplessAttemptedIndex != queueIndex + 1, !sleepsAtEndOfSong,
               isPlaying, pendingSeek == nil, !restartAtBeginning, !retryNeeded,
               let current = audio.currentItem, current === playingItem, current.status == .readyToPlay,
               duration > 0, duration - position <= Self.gaplessLeadTime else { return }
