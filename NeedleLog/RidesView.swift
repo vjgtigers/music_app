@@ -55,7 +55,6 @@ struct RidesView: View {
                             .confirmationDialog("Finish this ride?", isPresented: $confirmsFinish, titleVisibility: .visible) {
                                 Button("Finish Ride", role: .destructive) {
                                     recorder.finish()
-                                    player.checkpoint()
                                 }
                                 Button("Keep Recording", role: .cancel) {}
                             } message: {
@@ -1666,7 +1665,6 @@ private struct RideControlsView: View {
                         .confirmationDialog("Finish this ride?", isPresented: $confirmsFinish, titleVisibility: .visible) {
                             Button("Finish Ride", role: .destructive) {
                                 recorder.finish()
-                                player.checkpoint()
                             }
                             Button("Keep Recording", role: .cancel) {}
                         } message: {

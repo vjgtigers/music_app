@@ -89,6 +89,9 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         rides.insert(ride, at: 0)
         persist(ride)
         updateScreenLock()
+        // Saves how far into the playing song you are, so the ride's song list includes it however the ride ended:
+        // in the app, from Siri, or because location access was turned off.
+        PlaybackController.current?.checkpoint()
     }
 
     /// Keeps the screen on during a ride when the setting asks for it, and lets it lock again otherwise.
