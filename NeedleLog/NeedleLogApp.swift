@@ -131,6 +131,7 @@ private struct MusicTabs: View {
     @AppStorage("playlistPreloadCount") private var playlistPreloadCount = 0
     @AppStorage("gaplessPlayback") private var gaplessPlayback = false
     @AppStorage("skipSilence") private var skipsSilence = false
+    @AppStorage("resumeLastSession") private var resumesLastSession = true
     @State private var selectedTab = MusicTab.playlists
     @State private var visitedTabs: Set<MusicTab> = [.playlists]
     // Tapping the current tab again bumps its value, and the screen pops back to its main page.
@@ -183,6 +184,9 @@ private struct MusicTabs: View {
         .onChange(of: skipsSilence, initial: true) { _, enabled in
             player.setSkipSilence(enabled)
         }
+        .onChange(of: resumesLastSession, initial: true) { _, enabled in
+            player.setResumeLastSession(enabled)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 rides.becameActive()
@@ -223,6 +227,7 @@ private struct MusicTabs: View {
         case .rides: RidesView(recorder: rides, library: library, player: player)
         case .settings: SettingsView(showsRidesTab: $showsRidesTab, playlistPreloadCount: $playlistPreloadCount,
                                         gaplessPlayback: $gaplessPlayback, skipsSilence: $skipsSilence,
+                                        resumesLastSession: $resumesLastSession,
                                         library: library, rides: rides, player: player)
         }
     }
@@ -273,6 +278,7 @@ private struct SettingsView: View {
     @Binding var playlistPreloadCount: Int
     @Binding var gaplessPlayback: Bool
     @Binding var skipsSilence: Bool
+    @Binding var resumesLastSession: Bool
     let library: MusicLibrary
     let rides: RideRecorder
     let player: PlaybackController
@@ -329,6 +335,12 @@ private struct SettingsView: View {
 
     private var playbackSettings: some View {
         Form {
+            Section {
+                Toggle("Resume Where You Left Off", isOn: $resumesLastSession)
+            } footer: {
+                Text("When you open Needle Log, your last queue and song come back, paused where you stopped. Press play to carry on. Google Drive songs play once you’re signed in.")
+            }
+
             Section {
                 Toggle("Gapless Playback", isOn: $gaplessPlayback)
             } footer: {

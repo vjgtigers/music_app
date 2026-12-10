@@ -56,6 +56,11 @@ final class PlaybackController: ObservableObject {
     private var artworkSubscription: AnyCancellable?
     private var removalSubscription: AnyCancellable?
     private var nowPlayingArtworkLookup: TrackArtworkKey?
+    private var resumeEnabled = false
+    private var attemptedResume = false
+    /// Where the current song starts once its audio is ready, for a song restored from the last session.
+    /// While it is set and the audio is loading, `pendingSeek` holds playback back.
+    private var startPosition: TimeInterval?
 
     private static let silenceTrimsKey = "songSilenceTrims"
 
@@ -151,6 +156,19 @@ final class PlaybackController: ObservableObject {
         UserDefaults.standard.removeObject(forKey: Self.silenceTrimsKey)
     }
 
+    /// At launch, brings back the last queue and song, paused at the saved spot. Turning it off forgets the saved session.
+    func setResumeLastSession(_ enabled: Bool) {
+        resumeEnabled = enabled
+        if !enabled {
+            ResumeStore.clear()
+        } else if attemptedResume {
+            saveResumeState(includingQueue: true)
+        } else {
+            restoreLastSession()
+        }
+        attemptedResume = true
+    }
+
     /// Skips the silent stretches at the start and end of offline songs.
     func setSkipSilence(_ enabled: Bool) {
         skipSilenceEnabled = enabled
@@ -194,6 +212,7 @@ final class PlaybackController: ObservableObject {
         }
         gaplessAttemptedIndex = gaplessNext?.index
         prepareSilenceTrims()
+        saveResumeState(includingQueue: true)
         objectWillChange.send()
         updatePlaylistPreloading()
         updateNowPlaying()
@@ -212,6 +231,15 @@ final class PlaybackController: ObservableObject {
     }
 
     private func seek(to requestedPosition: TimeInterval, origin: ListeningOrigin, cause: ListeningCause?) {
+        // A restored song that hasn't been played yet only moves the spot it will start from.
+        if audio.currentItem == nil, startPosition != nil, requestedPosition.isFinite {
+            let target = max(requestedPosition, 0)
+            startPosition = duration > 0 ? min(target, duration) : target
+            position = startPosition ?? 0
+            saveResumeState(includingQueue: false)
+            updateNowPlaying()
+            return
+        }
         guard let item = audio.currentItem, item.status == .readyToPlay, requestedPosition.isFinite else { return }
         let moment = PlaybackMoment.now
         captureProgress(at: moment)
@@ -239,6 +267,8 @@ final class PlaybackController: ObservableObject {
     func checkpoint() {
         captureProgress(at: .now)
         saveProgress()
+        // Also catches song details, such as Drive tags, learned since the queue was last saved.
+        saveResumeState(includingQueue: true)
     }
 
     func stopDrivePlayback() {
@@ -254,10 +284,13 @@ final class PlaybackController: ObservableObject {
         duration = 0
         playbackIssue = nil
         releaseAudioSession()
+        saveResumeState(includingQueue: true)
         updateNowPlaying()
     }
 
-    private func start(at index: Int, in tracks: [Track], fromPlaylist: Bool, cause: ListeningCause, origin: ListeningOrigin) {
+    /// Starts a song. `startAt` begins it partway through, holding playback until the audio has moved there.
+    private func start(at index: Int, in tracks: [Track], fromPlaylist: Bool, cause: ListeningCause, origin: ListeningOrigin,
+                       from startAt: TimeInterval = 0) {
         let requested = PlaybackMoment.now
         let selected = tracks[index]
         let asset: AVURLAsset
@@ -285,11 +318,13 @@ final class PlaybackController: ObservableObject {
         detachItem(cause: cause, origin: origin)
         selectPlayer()
         let track = library.resolve(selected)
+        let queueChanged = tracks != queue || fromPlaylist != isPlaylistQueue
         queue = tracks
         queueIndex = index
         isPlaylistQueue = fromPlaylist
         updateCurrentTrack(track)
-        position = 0
+        if queueChanged { saveResumeState(includingQueue: true) }
+        position = startAt
         duration = track.duration
         restartAtBeginning = false
         retryNeeded = false
@@ -300,8 +335,12 @@ final class PlaybackController: ObservableObject {
         let item = AVPlayerItem(asset: asset)
         replaceItem(with: item)
         playingItem = item
+        if startAt > 0 {
+            startPosition = startAt
+            pendingSeek = UUID()
+        }
         observe(item)
-        beginSession(at: 0, cause: cause, origin: origin, moment: requested)
+        beginSession(at: startAt, cause: cause, origin: origin, moment: requested)
         resume(origin: origin)
     }
 
@@ -318,9 +357,17 @@ final class PlaybackController: ObservableObject {
     }
 
     private func resume(origin: ListeningOrigin) {
+        // A song restored from the last session loads its audio, at the saved spot, the first time it is played.
+        if audio.currentItem == nil, currentTrack != nil, !isPlaying, let startPosition {
+            start(at: queueIndex, in: queue, fromPlaylist: isPlaylistQueue, cause: .resumedSession, origin: origin,
+                  from: startPosition)
+            return
+        }
         guard let item = audio.currentItem, let currentTrack, !isPlaying else { return }
         if retryNeeded {
-            start(at: queueIndex, in: queue, fromPlaylist: isPlaylistQueue, cause: .retry, origin: origin)
+            // A restored song that failed before reaching its saved spot tries that spot again.
+            start(at: queueIndex, in: queue, fromPlaylist: isPlaylistQueue, cause: .retry, origin: origin,
+                  from: startPosition ?? 0)
             return
         }
         if item.status == .failed {
@@ -384,7 +431,52 @@ final class PlaybackController: ObservableObject {
     private func saveProgress() {
         if let play = listeningSession?.snapshot, let currentTrack { library.record(play, for: currentTrack) }
         library.savePendingPlays()
+        saveResumeState(includingQueue: false)
         lastCheckpoint = PlaybackMoment.now.uptime
+    }
+
+    /// Saves the spot for Resume Where You Left Off, and the queue when it may have changed.
+    private func saveResumeState(includingQueue: Bool) {
+        guard resumeEnabled else { return }
+        guard currentTrack != nil, queue.indices.contains(queueIndex) else {
+            ResumeStore.clear()
+            return
+        }
+        if includingQueue { ResumeStore.save(ResumeStore.SavedQueue(tracks: queue, fromPlaylist: isPlaylistQueue)) }
+        // A finished song starts over, as pressing play would.
+        ResumeStore.save(ResumeStore.Spot(trackID: queue[queueIndex].id, index: queueIndex,
+                                          position: restartAtBeginning ? 0 : position))
+    }
+
+    /// Brings back the last queue and song, paused at the saved spot. Its audio loads when it is played.
+    private func restoreLastSession() {
+        guard currentTrack == nil, let saved = ResumeStore.load() else { return }
+        let libraryTracks = Dictionary(uniqueKeysWithValues: library.snapshot.tracks.map { ($0.id, $0) })
+
+        // Offline songs deleted since are left out. Google Drive songs stay and play once you're signed in.
+        var tracks: [Track] = []
+        var index: Int?
+        for (savedIndex, track) in saved.queue.tracks.enumerated() {
+            guard let current = track.driveSource == nil ? libraryTracks[track.id] : library.resolve(track) else { continue }
+            if track.id == saved.spot.trackID && (index == nil || savedIndex == saved.spot.index) { index = tracks.count }
+            tracks.append(current)
+        }
+        // Nothing comes back if the song that was playing is gone.
+        guard let index else {
+            ResumeStore.clear()
+            return
+        }
+
+        queue = tracks
+        queueIndex = index
+        isPlaylistQueue = saved.queue.fromPlaylist
+        updateCurrentTrack(tracks[index])
+        duration = tracks[index].duration
+        let spot = max(saved.spot.position, 0)
+        // A spot in the last second starts the song over rather than at its very end.
+        position = duration > 0 && spot >= duration - 1 ? 0 : spot
+        startPosition = position
+        updateNowPlaying()
     }
 
     private func tick() {
@@ -403,6 +495,7 @@ final class PlaybackController: ObservableObject {
         isPlaying = false
         listeningSession = nil
         pendingSeek = nil
+        startPosition = nil
         updateBufferingIndicator(waiting: false)
         tagTask?.cancel()
         tagTask = nil
@@ -452,8 +545,19 @@ final class PlaybackController: ObservableObject {
             listeningSession?.updateDuration(seconds)
         }
         if item.status == .readyToPlay, driveLoader != nil, tagTask == nil { loadDriveTags(item) }
+        if item.status == .readyToPlay { moveToStartPosition(item) }
         if item.status == .readyToPlay { applyLeadingTrimIfNeeded() }
         updatePlayerState()
+    }
+
+    /// Moves a song started partway through to its spot once its audio is ready. Playback begins when the move ends.
+    private func moveToStartPosition(_ item: AVPlayerItem) {
+        guard let target = startPosition, let seek = pendingSeek, item === playingItem else { return }
+        startPosition = nil
+        let time = CMTime(seconds: target, preferredTimescale: 600)
+        audio.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+            Task { @MainActor [weak self] in self?.completeSeek(seek, finished: finished) }
+        }
     }
 
     private func loadDriveTags(_ item: AVPlayerItem) {
@@ -492,6 +596,7 @@ final class PlaybackController: ObservableObject {
         }
         isPlaying = false
         restartAtBeginning = reachedEnd
+        saveResumeState(includingQueue: false)
         updatePlayerState()
 
         if reachedEnd && hasNext {
@@ -819,6 +924,7 @@ final class PlaybackController: ObservableObject {
             duration = 0
             playbackIssue = nil
             releaseAudioSession()
+            saveResumeState(includingQueue: true)
             updateNowPlaying()
             return
         }
@@ -826,6 +932,7 @@ final class PlaybackController: ObservableObject {
         let playingID = currentTrack?.id
         queue.removeAll { ids.contains($0.id) }
         queueIndex = playingID.flatMap { id in queue.firstIndex { $0.id == id } } ?? 0
+        saveResumeState(includingQueue: true)
         objectWillChange.send()
         updateNowPlaying()
     }
@@ -888,6 +995,52 @@ final class PlaybackController: ObservableObject {
             }
             Task { @MainActor [weak self] in self?.pause(origin: .system, cause: .routeLost) }
         })
+    }
+}
+
+/// The queue and spot kept for Resume Where You Left Off. The queue can be long and changes rarely, so it is a file.
+/// The spot changes every few seconds while playing, so it is a small record in user defaults.
+private enum ResumeStore {
+    struct SavedQueue: Codable {
+        let tracks: [Track]
+        let fromPlaylist: Bool
+    }
+
+    struct Spot: Codable {
+        let trackID: UUID
+        let index: Int
+        let position: TimeInterval
+    }
+
+    private static let spotKey = "resumeSpot"
+
+    private static var queueFile: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("NeedleLog", isDirectory: true)
+            .appendingPathComponent("ResumeQueue.json")
+    }
+
+    static func load() -> (queue: SavedQueue, spot: Spot)? {
+        guard let queueFile, let queueData = try? Data(contentsOf: queueFile),
+              let queue = try? JSONDecoder().decode(SavedQueue.self, from: queueData),
+              let spotData = UserDefaults.standard.data(forKey: spotKey),
+              let spot = try? JSONDecoder().decode(Spot.self, from: spotData) else { return nil }
+        return (queue, spot)
+    }
+
+    static func save(_ queue: SavedQueue) {
+        guard let queueFile, let data = try? JSONEncoder().encode(queue) else { return }
+        try? data.write(to: queueFile, options: .atomic)
+    }
+
+    static func save(_ spot: Spot) {
+        guard let data = try? JSONEncoder().encode(spot) else { return }
+        UserDefaults.standard.set(data, forKey: spotKey)
+    }
+
+    static func clear() {
+        if let queueFile { try? FileManager.default.removeItem(at: queueFile) }
+        UserDefaults.standard.removeObject(forKey: spotKey)
     }
 }
 

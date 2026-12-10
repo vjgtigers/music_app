@@ -13,6 +13,7 @@ enum ListeningCause: String, Codable {
     case routeLost = "audio_route_lost"
     case playbackError = "playback_error"
     case removed = "song_removed"
+    case resumedSession = "resumed_session"
 
     var isSkip: Bool { self == .next || self == .previous }
 }
