@@ -562,7 +562,20 @@ private struct RideTotalsView: View {
                 LabeledContent("Distance", value: rideDistance(totals.distance))
                 LabeledContent("Moving time", value: playbackTime(totals.movingTime))
                 LabeledContent("Average moving speed", value: rideSpeed(totals.averageMovingSpeed))
-                LabeledContent("Top GPS speed", value: rideSpeed(totals.topSpeed))
+                if let fastest = rides.filter({ $0.topSpeed != nil }).max(by: { $0.topSpeed ?? 0 < $1.topSpeed ?? 0 }) {
+                    NavigationLink {
+                        RideDetailView(ride: fastest, rides: rides, history: history)
+                    } label: {
+                        LabeledContent {
+                            Text(rideSpeed(fastest.topSpeed))
+                        } label: {
+                            Text("Top GPS speed")
+                            Text(fastest.name ?? fastest.startedAt.formatted(date: .abbreviated, time: .omitted))
+                        }
+                    }
+                } else {
+                    LabeledContent("Top GPS speed", value: rideSpeed(nil))
+                }
                 if moreGraphsUnlocked, let totalClimb {
                     LabeledContent("Climbed", value: rideFeet(totalClimb * 3.28084))
                 }
