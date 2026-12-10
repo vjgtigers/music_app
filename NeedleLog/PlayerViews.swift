@@ -124,13 +124,16 @@ extension Track {
 /// Small gray text under a song list, such as "12 songs".
 struct SongCountFooter: View {
     let count: Int
+    /// The songs' total length, shown after the count when given.
+    var duration: TimeInterval? = nil
 
     static func text(for count: Int) -> String {
         count == 1 ? "1 song" : "\(count.formatted()) songs"
     }
 
     var body: some View {
-        Text(Self.text(for: count))
+        let length = duration.flatMap { $0 >= 60 ? Duration.seconds($0).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)) : nil }
+        Text([Self.text(for: count), length].compactMap { $0 }.joined(separator: " · "))
             .font(.footnote)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)
@@ -322,7 +325,9 @@ struct NowPlayingView: View {
 
                     // Kept outside the rows above so the queue's scroll position only tracks songs.
                     if !tracks.isEmpty {
-                        SongCountFooter(count: tracks.count)
+                        // A song whose length isn't known yet would make the total wrong, so it's left out then.
+                        let length = tracks.contains { $0.duration <= 0 } ? nil : tracks.reduce(0) { $0 + $1.duration }
+                        SongCountFooter(count: tracks.count, duration: length)
                             .padding(.vertical, 16)
                     }
                 }
