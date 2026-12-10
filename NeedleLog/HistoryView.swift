@@ -11,17 +11,23 @@ struct HistoryView: View {
     @State private var exportName = "Needle Log History"
     @State private var presentsExporter = false
     @State private var exportFailed = false
+    @State private var search = ""
 
     var body: some View {
         NavigationStack {
             let snapshot = library.snapshot
             let tracks = Dictionary(uniqueKeysWithValues: snapshot.tracks.map { ($0.id, $0) })
+            let shownPlays = snapshot.plays.reversed().filter { play in
+                guard !search.isEmpty else { return true }
+                guard let track = tracks[play.trackID] else { return false }
+                return [track.title, track.artist, track.album].compactMap { $0 }.contains { $0.localizedStandardContains(search) }
+            }
             List {
                 if let issue = library.storageIssue {
                     Label(issue, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 }
-                if !snapshot.plays.isEmpty {
+                if !snapshot.plays.isEmpty && search.isEmpty {
                     Section("Listening totals") {
                         LabeledContent("Plays", value: snapshot.plays.filter { $0.secondsListened > 0 }.count.formatted())
                         let seconds = snapshot.plays.reduce(0.0) { $0 + $1.secondsListened }
@@ -29,8 +35,10 @@ struct HistoryView: View {
                         let skips = snapshot.plays.filter { $0.details?.end?.cause?.isSkip == true }.count
                         LabeledContent("Track skips", value: skips.formatted())
                     }
+                }
+                if !shownPlays.isEmpty {
                     Section("Recent sessions") {
-                        ForEach(snapshot.plays.reversed()) { play in
+                        ForEach(shownPlays) { play in
                             NavigationLink {
                                 PlayDetailView(library: library, player: player, playID: play.id)
                             } label: {
@@ -47,9 +55,12 @@ struct HistoryView: View {
                         "No listening history", systemImage: "clock",
                         description: Text("Songs you play will appear here.")
                     )
+                } else if !search.isEmpty && shownPlays.isEmpty {
+                    ContentUnavailableView.search(text: search)
                 }
             }
             .navigationTitle("History")
+            .searchable(text: $search, prompt: "Songs, artists, albums")
             .popsToRoot()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
