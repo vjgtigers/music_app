@@ -46,6 +46,33 @@ final class MusicLibrary: ObservableObject {
         return savePlaylistChanges(updated) ? playlist.id : nil
     }
 
+    func renamePlaylist(_ playlistID: UUID, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        editPlaylist(playlistID) { $0.name = name }
+    }
+
+    func removeTracks(_ trackIDs: Set<UUID>, fromPlaylist playlistID: UUID) {
+        editPlaylist(playlistID) { playlist in
+            playlist.trackIDs.removeAll(where: trackIDs.contains)
+        }
+    }
+
+    func reorderTracks(_ trackIDs: [UUID], inPlaylist playlistID: UUID) {
+        let reorderedIDs = Set(trackIDs)
+        guard reorderedIDs.count == trackIDs.count else { return }
+        editPlaylist(playlistID) { playlist in
+            let existingIDs = playlist.trackIDs.filter(reorderedIDs.contains)
+            guard existingIDs.count == trackIDs.count, Set(existingIDs) == reorderedIDs else { return }
+
+            // Keep any entries the song list could not display in their existing positions.
+            var reordered = trackIDs.makeIterator()
+            playlist.trackIDs = playlist.trackIDs.map { id in
+                reorderedIDs.contains(id) ? (reordered.next() ?? id) : id
+            }
+        }
+    }
+
     /// Erases every recorded listening session. Songs, playlists and favorites are kept.
     @discardableResult
     func clearListeningHistory() -> Bool {
@@ -130,6 +157,13 @@ final class MusicLibrary: ObservableObject {
         guard let saved else { return track }
         return Track(id: saved.id, fileName: track.fileName, title: saved.title, artist: saved.artist,
                      album: saved.album, duration: saved.duration, driveSource: source)
+    }
+
+    private func editPlaylist(_ playlistID: UUID, change: (inout Playlist) -> Void) {
+        guard let index = snapshot.playlists.firstIndex(where: { $0.id == playlistID }) else { return }
+        var updated = snapshot
+        change(&updated.playlists[index])
+        if updated.playlists[index] != snapshot.playlists[index] { _ = savePlaylistChanges(updated) }
     }
 
     func isFavorite(_ track: Track) -> Bool {

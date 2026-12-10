@@ -42,7 +42,7 @@ enum ListeningCSV: String, CaseIterable {
 
 struct Playlist: Identifiable, Codable, Equatable {
     let id: UUID
-    let name: String
+    var name: String
     var trackIDs: [UUID] = []
 }
 

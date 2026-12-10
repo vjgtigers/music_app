@@ -9,19 +9,18 @@ struct PlaylistsView: View {
     @State private var path: [UUID] = []
     @State private var showsNewPlaylist = false
     @State private var newName = ""
+    @State private var renamingPlaylistID: UUID?
+    @State private var renameText = ""
+    @State private var deletingPlaylist: Playlist?
+    @State private var addingSongsPlaylistID: UUID?
+    @AppStorage(PlaylistLayout.storageKey) private var layout = PlaylistLayout.list
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                playlistStorageIssue(library.storageIssue)
-                if library.snapshot.playlists.isEmpty && library.storageIssue == nil {
-                    ContentUnavailableView("No playlists yet", systemImage: "music.note.list")
-                        .listRowBackground(Color.clear)
-                }
-                ForEach(library.snapshot.playlists) { playlist in
-                    NavigationLink(value: playlist.id) {
-                        Label(playlist.name, systemImage: "music.note.list")
-                    }
+            Group {
+                switch layout {
+                case .list: playlistList
+                case .tiles: playlistTiles
                 }
             }
             .navigationTitle("Playlists")
@@ -47,7 +46,147 @@ struct PlaylistsView: View {
                 }
                 .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .alert("Rename Playlist", isPresented: Binding(
+                get: { renamingPlaylistID != nil },
+                set: { if !$0 { renamingPlaylistID = nil } }
+            )) {
+                TextField("Playlist name", text: $renameText)
+                Button("Cancel", role: .cancel) {}
+                Button("Save") {
+                    if let id = renamingPlaylistID { library.renamePlaylist(id, to: renameText) }
+                }
+                .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .alert("Delete “\(deletingPlaylist?.name ?? "")”?", isPresented: Binding(
+                get: { deletingPlaylist != nil },
+                set: { if !$0 { deletingPlaylist = nil } }
+            )) {
+                Button("Cancel", role: .cancel) {}
+                Button("Delete Playlist", role: .destructive) {
+                    if let playlist = deletingPlaylist { _ = library.deletePlaylist(playlist.id) }
+                }
+            }
+            .sheet(isPresented: Binding(
+                get: { addingSongsPlaylistID != nil },
+                set: { if !$0 { addingSongsPlaylistID = nil } }
+            )) {
+                if let id = addingSongsPlaylistID {
+                    PlaylistSongSourcesView(playlistID: id, library: library, drive: drive, player: player)
+                }
+            }
         }
+    }
+
+    private var playlistList: some View {
+        List {
+            playlistStorageIssue(library.storageIssue)
+            if library.snapshot.playlists.isEmpty && library.storageIssue == nil {
+                ContentUnavailableView("No playlists yet", systemImage: "music.note.list")
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(library.snapshot.playlists) { playlist in
+                playlistRow(playlist)
+                    // The 44-point menu button sets the row height, so drop the default vertical padding.
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 8))
+            }
+        }
+    }
+
+    private var playlistTiles: some View {
+        let tracksByID = Dictionary(uniqueKeysWithValues: library.snapshot.tracks.map { ($0.id, $0) })
+
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                playlistStorageIssue(library.storageIssue)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], alignment: .leading, spacing: 20) {
+                    ForEach(library.snapshot.playlists) { playlist in
+                        let tracks = playlist.trackIDs.compactMap { tracksByID[$0] }
+                        playlistTile(playlist, cover: tracks.first, songCount: tracks.count)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .overlay {
+            if library.snapshot.playlists.isEmpty && library.storageIssue == nil {
+                ContentUnavailableView("No playlists yet", systemImage: "music.note.list")
+            }
+        }
+    }
+
+    private func playlistRow(_ playlist: Playlist) -> some View {
+        HStack(spacing: 4) {
+            Button {
+                path.append(playlist.id)
+            } label: {
+                Label(playlist.name, systemImage: "music.note.list")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            optionsMenu(for: playlist)
+        }
+    }
+
+    /// A square cover from the playlist's first song, with its name, song count and options below.
+    private func playlistTile(_ playlist: Playlist, cover: Track?, songCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                path.append(playlist.id)
+            } label: {
+                TrackArtwork(track: cover)
+                    .aspectRatio(1, contentMode: .fit)
+            }
+            .buttonStyle(.plain)
+            // The name button below opens the same playlist for VoiceOver.
+            .accessibilityHidden(true)
+
+            HStack(spacing: 0) {
+                Button {
+                    path.append(playlist.id)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(playlist.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(SongCountFooter.text(for: songCount))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                optionsMenu(for: playlist)
+            }
+        }
+    }
+
+    private func optionsMenu(for playlist: Playlist) -> some View {
+        Menu {
+            Button("Add Songs", systemImage: "plus") { addingSongsPlaylistID = playlist.id }
+            Button("Rename", systemImage: "pencil") {
+                renameText = playlist.name
+                renamingPlaylistID = playlist.id
+            }
+            Button(role: .destructive) {
+                deletingPlaylist = playlist
+            } label: {
+                Label("Delete Playlist", systemImage: "trash")
+            }
+        } label: {
+            Label("Options for \(playlist.name)", systemImage: "ellipsis")
+                .labelStyle(.iconOnly)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
     }
 }
 
@@ -96,7 +235,22 @@ private struct PlaylistDetailView: View {
                             .disabled(!canPlay)
                             .listRowInsets(SongListLabel.rowInsets)
                         }
+                        // Touch and hold a song, then drag it to a new place in the playlist.
+                        .onMove { source, destination in
+                            var trackIDs = tracks.map(\.id)
+                            trackIDs.move(fromOffsets: source, toOffset: destination)
+                            library.reorderTracks(trackIDs, inPlaylist: playlistID)
+                        }
                     }
+
+                    // A row in its own section instead of a section footer. The list's bottom margin, which keeps the
+                    // last rows clear of the mini-player, is placed before a footer, so a footer ended up behind it.
+                    // A spacing of 0 keeps this section right under the songs.
+                    Section {
+                        SongCountFooter(count: tracks.count)
+                            .listRowBackground(Color.clear)
+                    }
+                    .listSectionSpacing(0)
                 }
             }
             .navigationTitle(playlist.name)

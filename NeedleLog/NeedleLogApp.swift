@@ -50,6 +50,14 @@ enum AppearanceMode: String, CaseIterable {
     }
 }
 
+/// How the Playlists tab shows its playlists.
+enum PlaylistLayout: String, CaseIterable {
+    case list = "List"
+    case tiles = "Tiles"
+
+    static let storageKey = "playlistLayout"
+}
+
 private struct TabResetTokenKey: EnvironmentKey {
     static let defaultValue = 0
 }
@@ -314,6 +322,7 @@ private struct SettingsView: View {
     let player: PlaybackController
     @AppStorage(MoreRideGraphs.unlockedKey) private var moreGraphsUnlocked = false
     @AppStorage("appearanceMode") private var appearanceMode = AppearanceMode.dark
+    @AppStorage(PlaylistLayout.storageKey) private var playlistLayout = PlaylistLayout.list
 
     var body: some View {
         NavigationStack {
@@ -373,6 +382,11 @@ private struct SettingsView: View {
             Picker("Theme", selection: $appearanceMode) {
                 ForEach(AppearanceMode.allCases, id: \.self) { mode in
                     Text(mode.rawValue).tag(mode)
+                }
+            }
+            Picker("Playlist Layout", selection: $playlistLayout) {
+                ForEach(PlaylistLayout.allCases, id: \.self) { layout in
+                    Text(layout.rawValue).tag(layout)
                 }
             }
             Toggle("Show Rides Tab", isOn: $showsRidesTab)
