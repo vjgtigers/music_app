@@ -973,6 +973,11 @@ final class PlaybackController: ObservableObject {
         ]
         if let artist = track.artist { info[MPMediaItemPropertyArtist] = artist }
         if let album = track.album { info[MPMediaItemPropertyAlbumTitle] = album }
+        // Lets CarPlay and the Lock Screen show where the song is in the queue, such as 3 of 12.
+        if let index = currentQueueIndex {
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = index
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = queue.count
+        }
 
         let artworkKey = TrackArtworkKey(track: track)
         if let image = artwork.cachedImage(for: artworkKey) {
