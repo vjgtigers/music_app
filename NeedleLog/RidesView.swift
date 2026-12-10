@@ -38,6 +38,7 @@ struct RidesView: View {
                             }
                         }
                         LabeledContent("Distance", value: rideDistance(ride.distance))
+                        LabeledContent("Moving time", value: playbackTime(ride.movingTime))
                         if ride.points.isEmpty {
                             Text("Waiting for GPS…").foregroundStyle(.secondary)
                         } else {
