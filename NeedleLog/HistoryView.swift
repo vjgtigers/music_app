@@ -36,9 +36,9 @@ struct HistoryView: View {
                         LabeledContent("Track skips", value: skips.formatted())
                     }
                 }
-                if !shownPlays.isEmpty {
-                    Section("Recent sessions") {
-                        ForEach(shownPlays) { play in
+                ForEach(Self.groupedByDay(shownPlays)) { group in
+                    Section(Self.dayTitle(group.day)) {
+                        ForEach(group.plays) { play in
                             NavigationLink {
                                 PlayDetailView(library: library, player: player, playID: play.id)
                             } label: {
@@ -93,10 +93,44 @@ struct HistoryView: View {
         }
     }
 
+    /// Sessions from one day, or a session without a date.
+    private struct DayGroup: Identifiable {
+        let day: Date?
+        var plays: [ListeningPlay]
+        /// Its first session's, which no other group has.
+        let id: UUID
+    }
+
+    /// Splits sessions, newest first, into runs from the same day. A session without a date gets a run of its own.
+    private static func groupedByDay(_ plays: [ListeningPlay]) -> [DayGroup] {
+        var groups: [DayGroup] = []
+        for play in plays {
+            let day = play.recordDate.map { Calendar.current.startOfDay(for: $0) }
+            if let last = groups.last, last.day == day, day != nil {
+                groups[groups.count - 1].plays.append(play)
+            } else {
+                groups.append(DayGroup(day: day, plays: [play], id: play.id))
+            }
+        }
+        return groups
+    }
+
+    private static func dayTitle(_ day: Date?) -> String {
+        guard let day else { return "Date unknown" }
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        let sameYear = calendar.isDate(day, equalTo: .now, toGranularity: .year)
+        return sameYear
+            ? day.formatted(.dateTime.weekday(.wide).month(.wide).day())
+            : day.formatted(.dateTime.month(.wide).day().year())
+    }
+
     private func historyRow(_ play: ListeningPlay, track: Track?) -> some View {
         let artist = track?.artist ?? "Unknown artist"
         let source = track?.driveSource == nil ? artist : artist + " · Google Drive"
-        let date = play.recordDate?.formatted(date: .abbreviated, time: .shortened)
+        // The day is in the section header.
+        let date = play.recordDate?.formatted(date: .omitted, time: .shortened)
         let summary = [listeningSummary(for: play), date].compactMap { $0 }.joined(separator: " · ")
 
         return HStack(spacing: SongListLabel.artworkSpacing) {
