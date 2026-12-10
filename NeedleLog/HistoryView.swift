@@ -171,6 +171,20 @@ private struct PlayDetailView: View {
             }
             .navigationTitle(track?.title ?? "Listening session")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let track {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("Play Song", systemImage: "play.fill") { player.play(track, in: [track]) }
+                            Button("Play Next", systemImage: "text.insert") { player.playAfterCurrent([track]) }
+                            Button("Add to Queue", systemImage: "text.append") { player.addToQueue([track]) }
+                        } label: {
+                            Label("Play options", systemImage: "play.circle")
+                        }
+                        .menuOrder(.fixed)
+                    }
+                }
+            }
             .onAppear { player.checkpoint() }
         }
     }
