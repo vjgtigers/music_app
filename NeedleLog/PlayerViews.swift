@@ -260,6 +260,12 @@ struct PlayerBar: View {
                                 }
                             }
                         MarqueeText(text: track.title, font: .body.weight(.semibold))
+                        if player.sleepTimerEnd != nil || player.sleepsAtEndOfSong {
+                            Image(systemName: "moon.zzz.fill")
+                                .font(.caption)
+                                .foregroundStyle(.teal)
+                                .accessibilityLabel("Sleep timer on")
+                        }
                     }
                     .contentShape(Rectangle())
                 }
