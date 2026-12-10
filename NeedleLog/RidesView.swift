@@ -93,9 +93,11 @@ struct RidesView: View {
                     }
                     ForEach(recorder.rides) { ride in
                         NavigationLink {
-                            RideDetailView(ride: ride, rides: recorder.rides, history: library.snapshot) { name in
-                                recorder.rename(ride, to: name)
-                            }
+                            RideDetailView(ride: ride, rides: recorder.rides, history: library.snapshot,
+                                           rename: { name in recorder.rename(ride, to: name) },
+                                           play: { tracks in
+                                               if let first = tracks.first { player.play(first, in: tracks) }
+                                           })
                         } label: {
                             HStack(spacing: 12) {
                                 RideThumbnail(rideID: ride.id, points: ride.points)
@@ -162,6 +164,8 @@ private struct RideDetailView: View {
     var isDemo = false
     /// Saves a new name for the ride; nil where rides can't be renamed, such as the demo.
     var rename: ((String) -> Void)? = nil
+    /// Plays songs as a new queue; nil where the songs aren't in the library, such as the demo.
+    var play: (([Track]) -> Void)? = nil
     @AppStorage(MoreRideGraphs.unlockedKey) private var moreGraphsUnlocked = false
     @State private var showsSubscribePrompt = false
     @State private var showsRename = false
@@ -251,6 +255,13 @@ private struct RideDetailView: View {
                 let total = music.reduce(0.0) { $0 + $1.seconds }
                 LabeledContent("Time played", value: playbackTime(total))
                 if music.isEmpty { Text("No recorded listening during this ride.").foregroundStyle(.secondary) }
+                // The ride's songs in the order they first played, skipping any no longer in the library.
+                let soundtrack = music
+                    .sorted { ($0.windows.first?.start ?? .distantFuture) < ($1.windows.first?.start ?? .distantFuture) }
+                    .compactMap { tracks[$0.id] }
+                if let play, !soundtrack.isEmpty {
+                    Button("Play These Songs", systemImage: "play.fill") { play(soundtrack) }
+                }
                 ForEach(music) { song in
                     let track = tracks[song.id]
                     let title = track?.title ?? "Unknown track"
