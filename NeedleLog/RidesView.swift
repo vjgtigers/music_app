@@ -105,29 +105,18 @@ struct RidesView: View {
                             }
                         }
                     }
-                    ForEach(recorder.rides) { ride in
-                        NavigationLink {
-                            RideDetailView(ride: ride, rides: recorder.rides, history: library.snapshot,
-                                           rename: { name in recorder.rename(ride, to: name) },
-                                           play: { tracks in
-                                               if let first = tracks.first { player.play(first, in: tracks) }
-                                           })
-                            .equatable()
-                        } label: {
-                            HStack(spacing: 12) {
-                                RideThumbnail(rideID: ride.id, points: ride.points)
-                                    .equatable()
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(ride.name ?? ride.startedAt.formatted(date: .abbreviated, time: .shortened))
-                                    let date = ride.name == nil ? "" : ride.startedAt.formatted(date: .abbreviated, time: .omitted) + " · "
-                                    Text(date + "\(rideDistance(ride.distance)) · \(playbackTime(ride.elapsed(through: ride.lastRecordedAt)))")
-                                        .font(.subheadline).foregroundStyle(.secondary)
-                                    if ride.endedAt == nil { Text("Incomplete").font(.caption).foregroundStyle(.secondary) }
-                                }
-                            }
+                }
+
+                ForEach(RideMonth.grouping(recorder.rides)) { month in
+                    Section {
+                        ForEach(month.rides) { ride in
+                            rideRow(ride)
                         }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("Delete", systemImage: "trash", role: .destructive) { rideToDelete = ride }
+                    } header: {
+                        HStack {
+                            Text(month.title)
+                            Spacer()
+                            Text(rideDistance(month.distance))
                         }
                     }
                 }
@@ -169,6 +158,62 @@ struct RidesView: View {
                      + "will be deleted. Your songs and listening history stay. This can’t be undone.")
             }
         }
+    }
+
+    private func rideRow(_ ride: MotorcycleRide) -> some View {
+        NavigationLink {
+            RideDetailView(ride: ride, rides: recorder.rides, history: library.snapshot,
+                           rename: { name in recorder.rename(ride, to: name) },
+                           play: { tracks in
+                               if let first = tracks.first { player.play(first, in: tracks) }
+                           })
+            .equatable()
+        } label: {
+            HStack(spacing: 12) {
+                RideThumbnail(rideID: ride.id, points: ride.points)
+                    .equatable()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(ride.name ?? ride.startedAt.formatted(date: .abbreviated, time: .shortened))
+                    let date = ride.name == nil ? "" : ride.startedAt.formatted(date: .abbreviated, time: .omitted) + " · "
+                    Text(date + "\(rideDistance(ride.distance)) · \(playbackTime(ride.elapsed(through: ride.lastRecordedAt)))")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    if ride.endedAt == nil { Text("Incomplete").font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", systemImage: "trash", role: .destructive) { rideToDelete = ride }
+        }
+    }
+}
+
+/// Saved rides from one calendar month, for the ride list's sections.
+private struct RideMonth: Identifiable {
+    let start: Date
+    var rides: [MotorcycleRide]
+
+    var id: Date { start }
+    var distance: Double { rides.reduce(0) { $0 + $1.distance } }
+
+    var title: String {
+        Calendar.current.isDate(start, equalTo: .now, toGranularity: .year)
+            ? start.formatted(.dateTime.month(.wide))
+            : start.formatted(.dateTime.month(.wide).year())
+    }
+
+    /// Rides, newest first, split by the month they started in.
+    static func grouping(_ rides: [MotorcycleRide]) -> [RideMonth] {
+        var months: [RideMonth] = []
+        let calendar = Calendar.current
+        for ride in rides {
+            let start = calendar.dateInterval(of: .month, for: ride.startedAt)?.start ?? ride.startedAt
+            if let index = months.firstIndex(where: { $0.start == start }) {
+                months[index].rides.append(ride)
+            } else {
+                months.append(RideMonth(start: start, rides: [ride]))
+            }
+        }
+        return months
     }
 }
 
