@@ -137,6 +137,87 @@ struct SongCountFooter: View {
     }
 }
 
+/// One line of text that scrolls sideways when it's too long to fit, pausing at the start of each pass.
+/// With Reduce Motion on, a long line is cut short instead.
+struct MarqueeText: View {
+    let text: String
+    let font: Font
+
+    private static let gap: CGFloat = 40
+    private static let pointsPerSecond: CGFloat = 30
+    private static let pause: Duration = .seconds(2)
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var textWidth: CGFloat = 0
+    @State private var availableWidth: CGFloat = 0
+    @State private var offset: CGFloat = 0
+
+    private var scrolls: Bool { !reduceMotion && availableWidth > 0 && textWidth > availableWidth }
+
+    private struct ScrollSettings: Equatable {
+        let text: String
+        let distance: CGFloat
+        let scrolls: Bool
+    }
+
+    var body: some View {
+        Text(text)
+            .font(font)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The still line shows when the text fits; it also sets the height and the width available.
+            .opacity(scrolls ? 0 : 1)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
+            .background(alignment: .leading) {
+                Text(text)
+                    .font(font)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 }
+            }
+            .overlay(alignment: .leading) {
+                if scrolls {
+                    // A second copy follows the first, so each pass ends where it began.
+                    HStack(spacing: Self.gap) {
+                        Text(text)
+                        Text(text)
+                    }
+                    .font(font)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .offset(x: offset)
+                }
+            }
+            .clipped()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+            .task(id: ScrollSettings(text: text, distance: textWidth + Self.gap, scrolls: scrolls)) {
+                await scroll(by: textWidth + Self.gap)
+            }
+    }
+
+    private func scroll(by distance: CGFloat) async {
+        resetOffset()
+        guard scrolls else { return }
+        let duration = Double(distance / Self.pointsPerSecond)
+        while !Task.isCancelled {
+            try? await Task.sleep(for: Self.pause)
+            guard !Task.isCancelled else { return }
+            withAnimation(.linear(duration: duration)) { offset = -distance }
+            try? await Task.sleep(for: .seconds(duration))
+            guard !Task.isCancelled else { return }
+            resetOffset()
+        }
+    }
+
+    private func resetOffset() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { offset = 0 }
+    }
+}
+
 struct PlayerBar: View {
     @ObservedObject var player: PlaybackController
     let showNowPlaying: () -> Void
@@ -146,17 +227,23 @@ struct PlayerBar: View {
             HStack(spacing: 8) {
                 Button(action: showNowPlaying) {
                     HStack(spacing: 10) {
-                        TrackArtwork(track: track).frame(width: 38, height: 38)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(track.title).font(.subheadline.weight(.semibold))
-                            Text(player.showsBuffering ? "Buffering…" : (track.artist ?? "Unknown artist"))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        .lineLimit(1)
-                        Spacer(minLength: 0)
+                        TrackArtwork(track: track)
+                            .frame(width: 38, height: 38)
+                            .overlay {
+                                // Stands in for the "Buffering…" line the title used to have under it.
+                                if player.showsBuffering {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .tint(.white)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 38 * 0.2))
+                                }
+                            }
+                        MarqueeText(text: track.title, font: .body.weight(.semibold))
                     }
                     .contentShape(Rectangle())
                 }
+                .accessibilityValue(player.showsBuffering ? "Buffering" : "")
                 .accessibilityHint("Opens the play queue")
 
                 Button(action: { player.togglePlayback() }) {
