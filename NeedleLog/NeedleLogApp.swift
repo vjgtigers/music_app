@@ -1,3 +1,4 @@
+import AppIntents
 import Combine
 import SwiftUI
 import UIKit
@@ -318,6 +319,12 @@ private struct SettingsView: View {
                     }
 
                     NavigationLink {
+                        siriSettings
+                    } label: {
+                        Label("Siri & Shortcuts", systemImage: "mic")
+                    }
+
+                    NavigationLink {
                         StorageSettingsView(library: library, rides: rides, player: player)
                     } label: {
                         Label("Storage", systemImage: "internaldrive")
@@ -358,6 +365,36 @@ private struct SettingsView: View {
             Toggle("Show Rides Tab", isOn: $showsRidesTab)
         }
         .navigationTitle("Appearance")
+    }
+
+    /// What to say to Siri for each shortcut, and a link to Needle Log's page in the Shortcuts app.
+    private var siriSettings: some View {
+        Form {
+            Section("Rides") { phraseRows(NeedleLogShortcuts.rideExamples) }
+            Section("Music") { phraseRows(NeedleLogShortcuts.musicExamples) }
+            Section {
+                ShortcutsLink()
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+            }
+            ListEndNote("Say a phrase to Siri, or run the shortcuts from the Shortcuts app or the Action Button. Siri understands other wordings too, such as “Shuffle my favorite songs in Needle Log.”")
+        }
+        .navigationTitle("Siri & Shortcuts")
+    }
+
+    private func phraseRows(_ examples: [ShortcutPhraseExample]) -> some View {
+        ForEach(examples) { example in
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(example.title)
+                    Text("“\(example.phrase)”")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: example.systemImage)
+            }
+        }
     }
 
     private var playbackSettings: some View {

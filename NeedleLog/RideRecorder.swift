@@ -407,3 +407,25 @@ struct NeedleLogShortcuts: AppShortcutsProvider {
         )
     }
 }
+
+/// One wording of a shortcut, shown in Settings › Siri & Shortcuts.
+struct ShortcutPhraseExample: Identifiable {
+    let title: String
+    let phrase: String
+    let systemImage: String
+    var id: String { title }
+}
+
+extension NeedleLogShortcuts {
+    // Each phrase must stay in its shortcut's phrase list above, with the app's name filled in.
+    static let rideExamples = [
+        ShortcutPhraseExample(title: "Start Ride", phrase: "Start a ride in Needle Log", systemImage: "location.fill"),
+        ShortcutPhraseExample(title: "Ride Status", phrase: "How’s my ride in Needle Log", systemImage: "speedometer"),
+        ShortcutPhraseExample(title: "Finish Ride", phrase: "Finish my ride in Needle Log", systemImage: "flag.checkered"),
+    ]
+    static let musicExamples = [
+        ShortcutPhraseExample(title: "Shuffle Songs", phrase: "Shuffle my favorites in Needle Log", systemImage: "shuffle"),
+        ShortcutPhraseExample(title: "What’s Playing", phrase: "What’s playing in Needle Log", systemImage: "music.note"),
+        ShortcutPhraseExample(title: "Favorite Song", phrase: "Favorite this song in Needle Log", systemImage: "heart"),
+    ]
+}
