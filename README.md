@@ -8,6 +8,7 @@ Needle Log plays audio files from an offline library or Google Drive on iPhone. 
 - Play, pause, seek, and move through the displayed list. Background audio and Lock Screen controls are configured in the iOS target.
 - A song's ⋯ menu in the Library, Drive and playlists has **Play Next**, **Add to Queue**, and **Song Details**, which shows its plays, skips and time played. In the queue, it has **Remove from Queue**, and the ⋯ button at the top right shuffles or clears everything after the current song, or saves the queue as a playlist.
 - The repeat button at the top left of the queue steps through repeating the whole queue, repeating the current song, and off.
+- The button beside the queue's volume slider picks where audio plays, such as a Bluetooth headset or AirPlay.
 - The moon button in the queue sets a sleep timer that fades out and pauses playback after 15, 30, 45, or 60 minutes, or when the current song ends.
 - Tap a session in **History** for the exact recorded timestamps, listening time, coverage, and playback timeline. Pause and resume stay in one session. Replaying a track creates a new session.
 - In **History**, use the export button for **Play summaries**, **Playback events**, or **Listened segments**. All three CSVs share `play_id`, and timestamps are in UTC.

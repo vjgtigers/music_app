@@ -1,3 +1,4 @@
+import AVKit
 import MediaPlayer
 import SwiftUI
 import UIKit
@@ -401,9 +402,13 @@ struct NowPlayingView: View {
             progressControls
             transportControls
             VStack(alignment: .trailing, spacing: 0) {
-                MediaVolumeSlider()
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
+                HStack(spacing: 8) {
+                    MediaVolumeSlider()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                    AudioRoutePicker()
+                        .frame(width: 44, height: 44)
+                }
 
                 Button {
                     dismiss()
@@ -721,6 +726,19 @@ private struct MediaVolumeSlider: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: MPVolumeView, context: Context) {}
+}
+
+/// Chooses where audio plays, such as the phone, a Bluetooth headset or AirPlay.
+private struct AudioRoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.prioritizesVideoDevices = false
+        picker.tintColor = .secondaryLabel
+        picker.activeTintColor = .systemTeal
+        return picker
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
 func playbackTime(_ seconds: TimeInterval) -> String {
