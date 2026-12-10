@@ -616,7 +616,7 @@ private struct SleepTimerMenu: View, Equatable {
     let atEndOfSong: Bool
     let player: PlaybackController
 
-    private static let minuteChoices = [15, 30, 45, 60]
+    private static let minuteChoices = [15, 30, 45, 60, 90, 120]
 
     static func == (lhs: SleepTimerMenu, rhs: SleepTimerMenu) -> Bool {
         lhs.end == rhs.end && lhs.atEndOfSong == rhs.atEndOfSong && lhs.player === rhs.player
@@ -631,7 +631,7 @@ private struct SleepTimerMenu: View, Equatable {
             }
             Section("Pause playback") {
                 ForEach(Self.minuteChoices, id: \.self) { minutes in
-                    Button(minutes == 60 ? "In 1 hour" : "In \(minutes) minutes") {
+                    Button(minutes == 60 ? "In 1 hour" : minutes == 120 ? "In 2 hours" : "In \(minutes) minutes") {
                         player.setSleepTimer(after: TimeInterval(minutes * 60))
                     }
                 }
