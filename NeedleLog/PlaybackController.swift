@@ -973,7 +973,7 @@ final class PlaybackController: ObservableObject {
         ]
         if let artist = track.artist { info[MPMediaItemPropertyArtist] = artist }
         if let album = track.album { info[MPMediaItemPropertyAlbumTitle] = album }
-        // Lets CarPlay and the Lock Screen show where the song is in the queue, such as 3 of 12.
+        // Lets players that show it, such as some car stereos, show where the song is in the queue, like 3 of 12.
         if let index = currentQueueIndex {
             info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = index
             info[MPNowPlayingInfoPropertyPlaybackQueueCount] = queue.count
