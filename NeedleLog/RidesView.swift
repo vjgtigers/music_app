@@ -90,6 +90,15 @@ struct RidesView: View {
                         } label: {
                             Label("Totals across rides", systemImage: "chart.bar")
                         }
+                        // One GPX file per ride, for mapping apps or a copy kept off the phone.
+                        let routes = recorder.rides.filter { !$0.points.isEmpty }.map(RideGPXFile.init)
+                        if !routes.isEmpty {
+                            ShareLink(items: routes) { file in
+                                SharePreview(file.ride.name ?? "Ride route (GPX)", image: Image(systemName: "map"))
+                            } label: {
+                                Label("Export all routes (GPX)", systemImage: "square.and.arrow.up.on.square")
+                            }
+                        }
                     }
                     ForEach(recorder.rides) { ride in
                         NavigationLink {
