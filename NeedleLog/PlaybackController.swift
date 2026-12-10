@@ -90,6 +90,8 @@ final class PlaybackController: ObservableObject {
     private static let gaplessLeadTime: TimeInterval = 15
 
     var hasNext: Bool { queue.indices.contains(queueIndex + 1) }
+    /// True when at least two songs follow the current one.
+    var canShuffleUpcoming: Bool { queue.count - queueIndex > 2 }
     var currentQueueIndex: Int? { queue.indices.contains(queueIndex) ? queueIndex : nil }
     var recordingPlayID: UUID? { listeningSession?.id }
 
@@ -305,6 +307,19 @@ final class PlaybackController: ObservableObject {
         discardGaplessNext()
         queue.removeSubrange((queueIndex + 1)...)
         gaplessAttemptedIndex = nil
+        queueChanged()
+    }
+
+    /// Shuffles the songs after the current one.
+    func shuffleUpcoming() {
+        // While the queue player is moving on to the next song, that song stays where it is.
+        let first = (isMidTransition ? gaplessNext?.index ?? queueIndex : queueIndex) + 1
+        guard first < queue.count - 1 else { return }
+        if !isMidTransition {
+            discardGaplessNext()
+            gaplessAttemptedIndex = nil
+        }
+        queue[first...].shuffle()
         queueChanged()
     }
 

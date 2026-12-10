@@ -348,7 +348,7 @@ struct NowPlayingView: View {
                     repeatButton
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    ClearUpNextMenu(hasNext: player.hasNext, player: player)
+                    UpNextMenu(hasNext: player.hasNext, canShuffle: player.canShuffleUpcoming, player: player)
                         .equatable()
                 }
             }
@@ -514,22 +514,28 @@ struct NowPlayingView: View {
     }
 }
 
-/// Clears the songs after the current one. The menu doubles as the confirmation. Like `QueueRow`, it compares only
-/// what it shows, so the open menu isn't rebuilt each time the playing song's time moves.
-private struct ClearUpNextMenu: View, Equatable {
+/// Shuffles or clears the songs after the current one. The menu doubles as the confirmation for clearing. Like
+/// `QueueRow`, it compares only what it shows, so the open menu isn't rebuilt each time the playing song's time moves.
+private struct UpNextMenu: View, Equatable {
     let hasNext: Bool
+    let canShuffle: Bool
     let player: PlaybackController
 
-    static func == (lhs: ClearUpNextMenu, rhs: ClearUpNextMenu) -> Bool {
-        lhs.hasNext == rhs.hasNext && lhs.player === rhs.player
+    static func == (lhs: UpNextMenu, rhs: UpNextMenu) -> Bool {
+        lhs.hasNext == rhs.hasNext && lhs.canShuffle == rhs.canShuffle && lhs.player === rhs.player
     }
 
     var body: some View {
-        Menu("Clear") {
+        Menu {
+            Button("Shuffle Up Next", systemImage: "shuffle") { player.shuffleUpcoming() }
+                .disabled(!canShuffle)
             Button("Clear Up Next", systemImage: "text.badge.minus", role: .destructive) { player.clearUpcoming() }
+        } label: {
+            Image(systemName: "ellipsis.circle")
         }
+        .menuOrder(.fixed)
         .disabled(!hasNext)
-        .accessibilityLabel("Clear up next")
+        .accessibilityLabel("Up next options")
     }
 }
 
