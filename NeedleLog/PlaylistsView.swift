@@ -91,7 +91,7 @@ private struct PlaylistDetailView: View {
                                 }
                                 .buttonStyle(.plain)
 
-                                SongOptionsMenu(library: library, track: track)
+                                SongOptionsMenu(library: library, track: track, player: player)
                             }
                             .disabled(!canPlay)
                             .listRowInsets(SongListLabel.rowInsets)
@@ -335,6 +335,8 @@ struct AddToPlaylistMenu: View {
 struct SongOptionsMenu: View {
     @ObservedObject var library: MusicLibrary
     let track: Track
+    /// Adds Play Next and Add to Queue when given; left out in the queue itself.
+    var player: PlaybackController? = nil
 
     @State private var showsDeleteConfirmation = false
 
@@ -343,6 +345,18 @@ struct SongOptionsMenu: View {
         let isInLibrary = library.snapshot.tracks.contains { $0.id == savedTrack.id }
 
         Menu {
+            if let player {
+                Button {
+                    player.playAfterCurrent([track])
+                } label: {
+                    Label("Play Next", systemImage: "text.insert")
+                }
+                Button {
+                    player.addToQueue([track])
+                } label: {
+                    Label("Add to Queue", systemImage: "text.append")
+                }
+            }
             AddToPlaylistMenu(library: library, track: track)
             if isInLibrary {
                 Button(role: .destructive) {

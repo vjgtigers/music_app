@@ -273,7 +273,7 @@ private struct DriveFolderView: View {
                     }
                 }
 
-                SongOptionsMenu(library: library, track: track)
+                SongOptionsMenu(library: library, track: track, player: player)
             }
             .disabled(!song.canStream)
         }

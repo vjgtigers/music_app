@@ -262,6 +262,41 @@ final class PlaybackController: ObservableObject {
         updateNowPlaying()
     }
 
+    /// Puts songs right after the current one. With nothing queued, they start playing.
+    func playAfterCurrent(_ tracks: [Track]) {
+        // While the queue player is moving on to the next song, that song is the one to follow.
+        let playingIndex = isMidTransition ? gaplessNext?.index ?? queueIndex : queueIndex
+        insertIntoQueue(tracks, at: playingIndex + 1)
+    }
+
+    /// Adds songs to the end of the queue. With nothing queued, they start playing.
+    func addToQueue(_ tracks: [Track]) {
+        insertIntoQueue(tracks, at: queue.count)
+    }
+
+    private func insertIntoQueue(_ tracks: [Track], at index: Int) {
+        guard !tracks.isEmpty else { return }
+        guard currentTrack != nil, !queue.isEmpty else {
+            start(at: 0, in: tracks, fromPlaylist: false, cause: .selection, origin: .app)
+            return
+        }
+        let index = min(max(index, queueIndex + 1), queue.count)
+        queue.insert(contentsOf: tracks, at: index)
+        if let next = gaplessNext, next.index >= index {
+            let shifted = next.index + tracks.count
+            gaplessNext = GaplessNext(index: shifted, item: next.item, loader: next.loader)
+            // A song already lined up for gapless playback is let go once it no longer follows the current one.
+            // While the queue player is already moving on to it, it is kept so the hand-over still finds it.
+            if shifted != queueIndex + 1 && !isMidTransition { discardGaplessNext() }
+        }
+        gaplessAttemptedIndex = gaplessNext?.index
+        prepareSilenceTrims()
+        saveResumeState(includingQueue: true)
+        objectWillChange.send()
+        updatePlaylistPreloading()
+        updateNowPlaying()
+    }
+
     func playPrevious(origin: ListeningOrigin = .app) {
         if position > 3 || queueIndex == 0 {
             seek(to: 0, origin: origin, cause: .previous)

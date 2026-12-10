@@ -235,7 +235,7 @@ private struct SongsFolderView: View {
                     .accessibilityHint("Plays this song")
                     .contextMenu { AddToPlaylistMenu(library: library, track: track) }
 
-                    SongOptionsMenu(library: library, track: track)
+                    SongOptionsMenu(library: library, track: track, player: player)
                 }
                 .disabled(!canPlay)
                 .listRowInsets(SongListLabel.rowInsets)
