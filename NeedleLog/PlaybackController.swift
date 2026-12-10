@@ -88,6 +88,8 @@ final class PlaybackController: ObservableObject {
 
     /// Start preparing the next song this many seconds before the current one ends.
     private static let gaplessLeadTime: TimeInterval = 15
+    /// How long the timed sleep timer takes to fade the music out before pausing.
+    private static let sleepFadeDuration: TimeInterval = 10
 
     var hasNext: Bool { queue.indices.contains(queueIndex + 1) }
     /// True when Next has somewhere to go: the next song, or back to the first while the queue repeats.
@@ -197,15 +199,30 @@ final class PlaybackController: ObservableObject {
         applyLeadingTrimIfNeeded()
     }
 
-    /// Pauses playback after `duration`, replacing any sleep timer already set.
+    /// Pauses playback after `duration`, replacing any sleep timer already set. The music fades out over the last
+    /// few seconds instead of stopping abruptly.
     func setSleepTimer(after duration: TimeInterval) {
         cancelSleepTimer()
         sleepTimerEnd = .now.addingTimeInterval(duration)
         sleepTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(duration))
+            let fade = min(Self.sleepFadeDuration, duration)
+            try? await Task.sleep(for: .seconds(duration - fade))
+            let steps = 20
+            for step in 1...steps {
+                // Cancelling the timer puts the volume back.
+                guard !Task.isCancelled else { return }
+                self?.setVolume(1 - Float(step) / Float(steps))
+                try? await Task.sleep(for: .seconds(fade / Double(steps)))
+            }
             guard !Task.isCancelled else { return }
             self?.sleepTimerEnded()
         }
+    }
+
+    /// Sets both players' volume, since either may be the one playing.
+    private func setVolume(_ volume: Float) {
+        standardPlayer.volume = volume
+        gaplessPlayer.volume = volume
     }
 
     /// Steps through repeat off, the whole queue, and the current song.
@@ -255,12 +272,14 @@ final class PlaybackController: ObservableObject {
         sleepTask = nil
         sleepTimerEnd = nil
         sleepsAtEndOfSong = false
+        setVolume(1)
     }
 
     private func sleepTimerEnded() {
         sleepTask = nil
         sleepTimerEnd = nil
         pause(origin: .system)
+        setVolume(1)
     }
 
     func togglePlayback(origin: ListeningOrigin = .app) {
