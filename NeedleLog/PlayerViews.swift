@@ -294,6 +294,17 @@ struct PlayerBar: View {
             .buttonStyle(.plain)
             .background(.regularMaterial)
             .overlay(alignment: .top) { Divider() }
+            .overlay(alignment: .topLeading) {
+                // How far into the song playback is, along the top edge.
+                let progress = player.duration > 0 ? min(max(player.position / player.duration, 0), 1) : 0
+                GeometryReader { proxy in
+                    Rectangle()
+                        .fill(Color.accentColor)
+                        .frame(width: proxy.size.width * progress, height: 2)
+                }
+                .frame(height: 2)
+                .accessibilityHidden(true)
+            }
         }
     }
 }
