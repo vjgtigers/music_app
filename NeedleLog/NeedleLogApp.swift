@@ -141,6 +141,7 @@ private struct MusicTabs: View {
     @State private var playbackIssue: String?
     @State private var bottomBarHeight: CGFloat = 0
     @State private var shownRidesTabRequests = 0
+    @State private var isRecordingRide = false
 
     var body: some View {
         ZStack {
@@ -184,6 +185,8 @@ private struct MusicTabs: View {
             shownRidesTabRequests = requests
             showRidesPage()
         }
+        // Only whether a ride is recording, not each GPS fix, so the tabs aren't redrawn every second.
+        .onReceive(rides.$activeRide.map { $0 != nil }.removeDuplicates()) { isRecordingRide = $0 }
         .onChange(of: playlistPreloadCount, initial: true) { _, count in
             player.setPlaylistPreloadCount(count)
         }
@@ -261,6 +264,15 @@ private struct MusicTabs: View {
                     VStack(spacing: 3) {
                         Image(systemName: tab.icon)
                             .font(.system(size: 20, weight: .medium))
+                            .overlay(alignment: .topTrailing) {
+                                // Shows from any tab that a ride is recording.
+                                if tab == .rides && isRecordingRide {
+                                    Circle()
+                                        .fill(Color.red)
+                                        .frame(width: 8, height: 8)
+                                        .offset(x: 4, y: -2)
+                                }
+                            }
                         Text(tab.rawValue)
                             .font(.caption2)
                             .lineLimit(1)
@@ -271,7 +283,7 @@ private struct MusicTabs: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(tab.rawValue)
+                .accessibilityLabel(tab == .rides && isRecordingRide ? "Rides, recording" : tab.rawValue)
                 .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
             }
         }
