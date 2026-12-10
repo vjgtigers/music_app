@@ -1521,6 +1521,15 @@ private struct RideControlsView: View {
                 Text("\(rideDistance(ride.distance)) · \(playbackTime(ride.movingTime)) moving")
                     .font(.title3)
                     .foregroundStyle(.secondary)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    if let last = ride.points.last,
+                       context.date.timeIntervalSince(last.time) > MotorcycleRide.maximumSpeedGap {
+                        Label("No GPS fix for \(playbackTime(context.date.timeIntervalSince(last.time)))",
+                              systemImage: "location.slash")
+                            .font(.headline)
+                            .foregroundStyle(.orange)
+                    }
+                }
             }
             .accessibilityElement(children: .combine)
         } else {
