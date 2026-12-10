@@ -408,6 +408,20 @@ final class PlaybackController: ObservableObject {
         queueChanged()
     }
 
+    /// True when the playing song can be taken out of the queue, with another song to move on to.
+    var canRemoveCurrentTrack: Bool { queue.count > 1 && canPlayNext }
+
+    /// Takes the playing song out of the queue and plays the next one, or the first while the queue repeats.
+    /// Moving on counts as a skip in History.
+    func removeCurrentTrack() {
+        guard canRemoveCurrentTrack, !isMidTransition else { return }
+        let removed = queueIndex
+        playNext()
+        // Moving on can fail, such as for a Google Drive song whose account is signed out. The song then stays.
+        guard queueIndex != removed else { return }
+        removeQueuedTrack(at: removed)
+    }
+
     /// Removes every song after the current one.
     func clearUpcoming() {
         guard hasNext, !isMidTransition else { return }

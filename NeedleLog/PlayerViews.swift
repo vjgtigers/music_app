@@ -341,7 +341,9 @@ struct NowPlayingView: View {
                 VStack(spacing: 0) {
                     LazyVStack(spacing: 0) {
                         ForEach(tracks.indices, id: \.self) { index in
-                            QueueRow(track: tracks[index], index: index, isCurrent: index == player.currentQueueIndex,
+                            let isCurrent = index == player.currentQueueIndex
+                            QueueRow(track: tracks[index], index: index, isCurrent: isCurrent,
+                                     canRemove: !isCurrent || player.canRemoveCurrentTrack,
                                      player: player, library: library, draggedIndex: $draggedQueueIndex)
                                 .equatable()
                                 .id(index)
@@ -670,12 +672,14 @@ private struct QueueRow: View, Equatable {
     let track: Track
     let index: Int
     let isCurrent: Bool
+    /// False for the playing song when there's no other song to move on to.
+    let canRemove: Bool
     let player: PlaybackController
     let library: MusicLibrary
     @Binding var draggedIndex: Int?
 
     static func == (lhs: QueueRow, rhs: QueueRow) -> Bool {
-        lhs.track == rhs.track && lhs.index == rhs.index && lhs.isCurrent == rhs.isCurrent
+        lhs.track == rhs.track && lhs.index == rhs.index && lhs.isCurrent == rhs.isCurrent && lhs.canRemove == rhs.canRemove
             && lhs.player === rhs.player && lhs.library === rhs.library
     }
 
@@ -703,7 +707,10 @@ private struct QueueRow: View, Equatable {
             .accessibilityValue(isCurrent ? "Current track" : "")
 
             SongOptionsMenu(library: library, track: track,
-                            removeFromQueue: isCurrent ? nil : { [player, index] in player.removeQueuedTrack(at: index) })
+                            removeFromQueue: canRemove ? { [player, index, isCurrent] in
+                                // The playing song makes way for the next one before it's taken out.
+                                if isCurrent { player.removeCurrentTrack() } else { player.removeQueuedTrack(at: index) }
+                            } : nil)
         }
         .padding(.trailing, insets.trailing)
         .background(isCurrent ? Color.teal.opacity(0.12) : Color.clear)

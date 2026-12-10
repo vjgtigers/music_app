@@ -230,7 +230,8 @@ private struct PlaylistDetailView: View {
                                 }
                                 .buttonStyle(.plain)
 
-                                SongOptionsMenu(library: library, track: track, player: player)
+                                SongOptionsMenu(library: library, track: track, player: player,
+                                                removeFromPlaylist: { library.removeTracks([track.id], fromPlaylist: playlistID) })
                             }
                             .disabled(!canPlay)
                             .listRowInsets(SongListLabel.rowInsets)
@@ -496,8 +497,10 @@ struct SongOptionsMenu: View {
     let track: Track
     /// Adds Play Next and Add to Queue when given; left out in the queue itself.
     var player: PlaybackController? = nil
-    /// Adds Remove from Queue when given, for songs in the queue other than the one playing.
+    /// Adds Remove from Queue when given, in the queue.
     var removeFromQueue: (() -> Void)? = nil
+    /// Adds Remove from Playlist when given, in a playlist.
+    var removeFromPlaylist: (() -> Void)? = nil
 
     @State private var showsDeleteConfirmation = false
     @State private var showsDetails = false
@@ -522,6 +525,11 @@ struct SongOptionsMenu: View {
             if let removeFromQueue {
                 Button(action: removeFromQueue) {
                     Label("Remove from Queue", systemImage: "minus.circle")
+                }
+            }
+            if let removeFromPlaylist {
+                Button(action: removeFromPlaylist) {
+                    Label("Remove from Playlist", systemImage: "minus.circle")
                 }
             }
             AddToPlaylistMenu(library: library, track: track)
