@@ -390,7 +390,7 @@ private struct SettingsView: View {
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
             }
-            ListEndNote("Say a phrase to Siri, or run the shortcuts from the Shortcuts app or the Action Button. Siri understands other wordings too, such as “Shuffle my favorite songs in Needle Log.”")
+            ListEndNote("Say a phrase to Siri, or run the shortcuts from the Shortcuts app or the Action Button. Siri understands other wordings too, such as “Shuffle my favorite songs in Needle Log.” An automation in the Shortcuts app can also run Start Ride by itself, such as when your helmet headset connects over Bluetooth.")
         }
         .navigationTitle("Siri & Shortcuts")
     }
