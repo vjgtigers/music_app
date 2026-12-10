@@ -329,6 +329,20 @@ struct HistoryChecks {
                         == [DateInterval(start: ride.points[23].time, end: ride.points[31].time)],
                      "Find a pause during the ride and when the song resumed")
 
+        var weekCalendar = Calendar(identifier: .gregorian)
+        weekCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        weekCalendar.firstWeekday = 1
+        // The demo rides start on Monday through Thursday of one week, at noon UTC.
+        let totals = RideTotals(rides: demo.rides)
+        let demoDistance = demo.rides.reduce(0) { $0 + $1.distance }
+        precondition(totals.rideCount == 4 && abs(totals.distance - demoDistance) < 0.001
+                        && totals.longestRide?.distance == demo.rides.map(\.distance).max(),
+                     "Add up every ride")
+        let weeks = RideTotals.weeklyDistance(of: demo.rides, weeks: 2, through: demo.rides[0].startedAt, calendar: weekCalendar)
+        precondition(weeks.count == 2 && weeks[0].distance == 0 && abs(weeks[1].distance - demoDistance) < 0.001
+                        && weeks[1].start == time(1_767_484_800 - 7 * 86_400),
+                     "Group distance by the week each ride started in, oldest week first")
+
         let saved = RidePoint(time: time(0), latitude: 1, longitude: 2, horizontalAccuracy: 3, speed: 4, altitude: 120)
         let reloaded = try JSONDecoder().decode(RidePoint.self, from: JSONEncoder().encode(saved))
         let older = try JSONDecoder().decode(RidePoint.self, from: Data(#"{"time":0,"latitude":1,"longitude":2,"horizontalAccuracy":3,"speed":4}"#.utf8))

@@ -63,6 +63,12 @@ struct RidesView: View {
                 Section("Ride history") {
                     if recorder.rides.isEmpty {
                         Text("Saved rides will appear here.").foregroundStyle(.secondary)
+                    } else {
+                        NavigationLink {
+                            RideTotalsView(rides: recorder.rides)
+                        } label: {
+                            Label("Totals across rides", systemImage: "chart.bar")
+                        }
                     }
                     ForEach(recorder.rides) { ride in
                         NavigationLink {
@@ -245,6 +251,52 @@ private struct RideDetailView: View {
                 Text("\(playbackTime(sample.time.timeIntervalSince(ride.startedAt))) into the ride")
             }
         }
+    }
+}
+
+/// Distance, time and speed across every saved ride, with the distance ridden each recent week.
+private struct RideTotalsView: View {
+    let rides: [MotorcycleRide]
+
+    private static let weekCount = 12
+
+    var body: some View {
+        let totals = RideTotals(rides: rides)
+        let weeks = RideTotals.weeklyDistance(of: rides, weeks: Self.weekCount, through: .now)
+        List {
+            Section("All rides") {
+                LabeledContent("Rides", value: totals.rideCount.formatted())
+                LabeledContent("Distance", value: rideDistance(totals.distance))
+                LabeledContent("Moving time", value: playbackTime(totals.movingTime))
+                LabeledContent("Average moving speed", value: rideSpeed(totals.averageMovingSpeed))
+                LabeledContent("Top GPS speed", value: rideSpeed(totals.topSpeed))
+                if let longest = totals.longestRide {
+                    LabeledContent {
+                        Text(rideDistance(longest.distance))
+                    } label: {
+                        Text("Longest ride")
+                        Text(longest.name ?? longest.startedAt.formatted(date: .abbreviated, time: .omitted))
+                    }
+                }
+            }
+            Section("Distance by week") {
+                Chart(weeks) { week in
+                    BarMark(x: .value("Week", week.start, unit: .weekOfYear), y: .value("Miles", week.distance / 1_609.344))
+                        .foregroundStyle(Color.teal)
+                }
+                .chartYAxisLabel("Miles")
+                .frame(height: 200)
+                .padding(.vertical, 8)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Distance ridden each week for the last \(Self.weekCount) weeks")
+                .accessibilityValue(weeks.map { "\($0.start.formatted(date: .abbreviated, time: .omitted)), \(rideDistance($0.distance))" }
+                    .joined(separator: "; "))
+                LabeledContent("This week", value: rideDistance(weeks.last?.distance ?? 0))
+                LabeledContent("Last \(Self.weekCount) weeks", value: rideDistance(weeks.reduce(0) { $0 + $1.distance }))
+            }
+        }
+        .navigationTitle("Ride Totals")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

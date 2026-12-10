@@ -223,6 +223,49 @@ struct RideAcceleration {
     }
 }
 
+/// Totals across saved rides.
+struct RideTotals {
+    /// The distance ridden in one week.
+    struct Week: Identifiable {
+        let start: Date
+        let distance: Double
+
+        var id: Date { start }
+    }
+
+    let rideCount: Int
+    let distance: Double
+    let movingTime: TimeInterval
+    let topSpeed: Double?
+    /// The ride that covered the most distance.
+    let longestRide: MotorcycleRide?
+
+    init(rides: [MotorcycleRide]) {
+        rideCount = rides.count
+        distance = rides.reduce(0) { $0 + $1.distance }
+        movingTime = rides.reduce(0) { $0 + $1.movingTime }
+        topSpeed = rides.compactMap(\.topSpeed).max()
+        longestRide = rides.max { $0.distance < $1.distance }
+    }
+
+    var averageMovingSpeed: Double? { movingTime > 0 ? distance / movingTime : nil }
+
+    /// The distance ridden in each of the `count` weeks up to and including the one holding `date`, oldest first.
+    /// Each ride counts toward the week it started in.
+    static func weeklyDistance(of rides: [MotorcycleRide], weeks count: Int, through date: Date,
+                               calendar: Calendar = .current) -> [Week] {
+        guard count > 0, let thisWeek = calendar.dateInterval(of: .weekOfYear, for: date)?.start else { return [] }
+        let starts = (0..<count).reversed().compactMap { calendar.date(byAdding: .weekOfYear, value: -$0, to: thisWeek) }
+        var distances = Dictionary(uniqueKeysWithValues: starts.map { ($0, 0.0) })
+        for ride in rides {
+            guard let week = calendar.dateInterval(of: .weekOfYear, for: ride.startedAt)?.start,
+                  distances[week] != nil else { continue }
+            distances[week, default: 0] += ride.distance
+        }
+        return starts.map { Week(start: $0, distance: distances[$0] ?? 0) }
+    }
+}
+
 /// How hard the ride was turning at one GPS fix.
 struct RideCorneringSample {
     let time: Date
