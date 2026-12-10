@@ -333,7 +333,7 @@ struct AddToPlaylistMenu: View {
 }
 
 struct SongOptionsMenu: View {
-    let library: MusicLibrary
+    @ObservedObject var library: MusicLibrary
     let track: Track
 
     @State private var showsDeleteConfirmation = false

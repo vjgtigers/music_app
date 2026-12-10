@@ -286,16 +286,10 @@ struct NowPlayingView: View {
                 VStack(spacing: 0) {
                     LazyVStack(spacing: 0) {
                         ForEach(tracks.indices, id: \.self) { index in
-                            queueRow(tracks[index], at: index)
+                            QueueRow(track: tracks[index], index: index, isCurrent: index == player.currentQueueIndex,
+                                     player: player, library: library, draggedIndex: $draggedQueueIndex)
+                                .equatable()
                                 .id(index)
-                                // Touch and hold a song, then drag it to a new place in the queue.
-                                .onDrag {
-                                    draggedQueueIndex = index
-                                    return NSItemProvider(object: tracks[index].title as NSString)
-                                }
-                                .onDrop(of: [.text], delegate: QueueReorderDropDelegate(
-                                    targetIndex: index, draggedIndex: $draggedQueueIndex, player: player
-                                ))
                         }
                     }
                     .scrollTargetLayout()
@@ -331,39 +325,6 @@ struct NowPlayingView: View {
             if player.currentTrack?.id != centeredTrackID { visibleQueueIndex = index }
             centeredTrackID = player.currentTrack?.id
             draggedPosition = nil
-        }
-    }
-
-    private func queueRow(_ track: Track, at index: Int) -> some View {
-        let isCurrent = index == player.currentQueueIndex
-        let insets = SongListLabel.rowInsets
-
-        return HStack(spacing: 4) {
-            Button {
-                player.playQueuedTrack(at: index)
-            } label: {
-                HStack(spacing: 12) {
-                    SongListLabel(track: track)
-                    if isCurrent {
-                        Image(systemName: "waveform")
-                            .foregroundStyle(.teal)
-                            .accessibilityHidden(true)
-                    }
-                }
-                // The row's leading edge stays part of the button; the menu sits inside the trailing inset.
-                .padding(EdgeInsets(top: insets.top, leading: insets.leading, bottom: insets.bottom, trailing: 0))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(isCurrent ? .isSelected : [])
-            .accessibilityValue(isCurrent ? "Current track" : "")
-
-            SongOptionsMenu(library: library, track: track)
-        }
-        .padding(.trailing, insets.trailing)
-        .background(isCurrent ? Color.teal.opacity(0.12) : Color.clear)
-        .overlay(alignment: .bottom) {
-            Divider().padding(.leading, 16 + SongListLabel.artworkSpacing + 44)
         }
     }
 
@@ -495,6 +456,63 @@ struct NowPlayingView: View {
 }
 
 /// Moves the dragged song into each row it passes over, so the queue shows the new order while dragging.
+/// One song in the queue. The queue screen updates several times a second while a song plays, as its time moves.
+/// Comparing rows by their song and place lets SwiftUI skip redrawing rows that haven't changed, which also keeps
+/// an open ⋯ menu from being rebuilt, and flashing, on every update.
+private struct QueueRow: View, Equatable {
+    let track: Track
+    let index: Int
+    let isCurrent: Bool
+    let player: PlaybackController
+    let library: MusicLibrary
+    @Binding var draggedIndex: Int?
+
+    static func == (lhs: QueueRow, rhs: QueueRow) -> Bool {
+        lhs.track == rhs.track && lhs.index == rhs.index && lhs.isCurrent == rhs.isCurrent
+            && lhs.player === rhs.player && lhs.library === rhs.library
+    }
+
+    var body: some View {
+        let insets = SongListLabel.rowInsets
+
+        HStack(spacing: 4) {
+            Button {
+                player.playQueuedTrack(at: index)
+            } label: {
+                HStack(spacing: 12) {
+                    SongListLabel(track: track)
+                    if isCurrent {
+                        Image(systemName: "waveform")
+                            .foregroundStyle(.teal)
+                            .accessibilityHidden(true)
+                    }
+                }
+                // The row's leading edge stays part of the button; the menu sits inside the trailing inset.
+                .padding(EdgeInsets(top: insets.top, leading: insets.leading, bottom: insets.bottom, trailing: 0))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
+            .accessibilityValue(isCurrent ? "Current track" : "")
+
+            SongOptionsMenu(library: library, track: track)
+        }
+        .padding(.trailing, insets.trailing)
+        .background(isCurrent ? Color.teal.opacity(0.12) : Color.clear)
+        .overlay(alignment: .bottom) {
+            Divider().padding(.leading, 16 + SongListLabel.artworkSpacing + 44)
+        }
+        // Touch and hold a song, then drag it to a new place in the queue.
+        .onDrag {
+            draggedIndex = index
+            return NSItemProvider(object: track.title as NSString)
+        }
+        .onDrop(of: [.text], delegate: QueueReorderDropDelegate(
+            targetIndex: index, draggedIndex: $draggedIndex, player: player
+        ))
+    }
+}
+
 private struct QueueReorderDropDelegate: DropDelegate {
     let targetIndex: Int
     @Binding var draggedIndex: Int?
