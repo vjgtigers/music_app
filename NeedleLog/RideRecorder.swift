@@ -269,6 +269,30 @@ struct StartRideIntent: AppIntent {
     }
 }
 
+/// Stops recording and saves the ride, after asking, since a finished ride can't be continued.
+struct FinishRideIntent: AppIntent {
+    static let title: LocalizedStringResource = "Finish Ride"
+    static let description = IntentDescription("Stops recording the current ride in Needle Log and saves it.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard RideRecorder.current?.activeRide != nil else {
+            return .result(dialog: "No ride is being recorded.")
+        }
+        // Asking first needs iOS 18. Earlier, the ride is finished in the app, where Finish Ride asks.
+        guard #available(iOS 18, *) else {
+            return .result(dialog: "Finish the ride from the Rides tab in Needle Log.")
+        }
+        try await requestConfirmation(dialog: "Finish this ride? A finished ride can’t be continued.")
+        // The ride may have been finished in the app while the question was up.
+        guard let recorder = RideRecorder.current, recorder.activeRide != nil else {
+            return .result(dialog: "No ride is being recorded.")
+        }
+        recorder.finish()
+        return .result(dialog: "Ride saved.")
+    }
+}
+
 struct NeedleLogShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -276,6 +300,12 @@ struct NeedleLogShortcuts: AppShortcutsProvider {
             phrases: ["Start a ride in \(.applicationName)", "Start recording a ride with \(.applicationName)"],
             shortTitle: "Start Ride",
             systemImageName: "location.fill"
+        )
+        AppShortcut(
+            intent: FinishRideIntent(),
+            phrases: ["Finish my ride in \(.applicationName)", "Stop recording my ride with \(.applicationName)"],
+            shortTitle: "Finish Ride",
+            systemImageName: "flag.checkered"
         )
     }
 }
