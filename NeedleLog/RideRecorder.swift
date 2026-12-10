@@ -1,3 +1,4 @@
+import AppIntents
 import Combine
 import CoreLocation
 import UIKit
@@ -13,6 +14,11 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
     @Published private(set) var isStarting = false
     @Published private(set) var locationIssue: String?
     @Published private(set) var storageIssue: String?
+
+    /// The app's recorder, for the Start Ride shortcut, which runs outside the app's views.
+    private(set) static weak var current: RideRecorder?
+    /// Set when the Start Ride shortcut runs before the app has made its recorder, which then starts the ride.
+    static var startsWhenCreated = false
 
     private let manager = CLLocationManager()
     private var store: RideFiles?
@@ -34,6 +40,11 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.activityType = .automotiveNavigation
         manager.pausesLocationUpdatesAutomatically = false
+        Self.current = self
+        if Self.startsWhenCreated {
+            Self.startsWhenCreated = false
+            start()
+        }
     }
 
     func start() {
@@ -237,5 +248,34 @@ private struct RideFiles {
     func save(_ ride: MotorcycleRide) throws {
         let url = folder.appendingPathComponent(ride.id.uuidString).appendingPathExtension("json")
         try JSONEncoder().encode(ride).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+/// Starts recording a ride from Siri, the Shortcuts app, or the Action Button.
+struct StartRideIntent: AppIntent {
+    static let title: LocalizedStringResource = "Start Ride"
+    static let description = IntentDescription("Starts recording a ride in Needle Log.")
+    // Location permission can only be asked for, and recording only started, with the app open.
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if let recorder = RideRecorder.current {
+            recorder.start()
+        } else {
+            RideRecorder.startsWhenCreated = true
+        }
+        return .result()
+    }
+}
+
+struct NeedleLogShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: StartRideIntent(),
+            phrases: ["Start a ride in \(.applicationName)", "Start recording a ride with \(.applicationName)"],
+            shortTitle: "Start Ride",
+            systemImageName: "location.fill"
+        )
     }
 }
