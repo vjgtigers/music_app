@@ -336,28 +336,35 @@ struct NowPlayingView: View {
 
     private func queueRow(_ track: Track, at index: Int) -> some View {
         let isCurrent = index == player.currentQueueIndex
+        let insets = SongListLabel.rowInsets
 
-        return Button {
-            player.playQueuedTrack(at: index)
-        } label: {
-            HStack(spacing: 12) {
-                SongListLabel(track: track)
-                if isCurrent {
-                    Image(systemName: "waveform")
-                        .foregroundStyle(.teal)
-                        .accessibilityHidden(true)
+        return HStack(spacing: 4) {
+            Button {
+                player.playQueuedTrack(at: index)
+            } label: {
+                HStack(spacing: 12) {
+                    SongListLabel(track: track)
+                    if isCurrent {
+                        Image(systemName: "waveform")
+                            .foregroundStyle(.teal)
+                            .accessibilityHidden(true)
+                    }
                 }
+                // The row's leading edge stays part of the button; the menu sits inside the trailing inset.
+                .padding(EdgeInsets(top: insets.top, leading: insets.leading, bottom: insets.bottom, trailing: 0))
+                .contentShape(Rectangle())
             }
-            .padding(SongListLabel.rowInsets)
-            .background(isCurrent ? Color.teal.opacity(0.12) : Color.clear)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
+            .accessibilityValue(isCurrent ? "Current track" : "")
+
+            SongOptionsMenu(library: library, track: track)
         }
-        .buttonStyle(.plain)
+        .padding(.trailing, insets.trailing)
+        .background(isCurrent ? Color.teal.opacity(0.12) : Color.clear)
         .overlay(alignment: .bottom) {
             Divider().padding(.leading, 16 + SongListLabel.artworkSpacing + 44)
         }
-        .accessibilityAddTraits(isCurrent ? .isSelected : [])
-        .accessibilityValue(isCurrent ? "Current track" : "")
     }
 
     private func playbackPanel(for track: Track) -> some View {
