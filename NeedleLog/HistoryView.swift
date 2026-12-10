@@ -122,6 +122,47 @@ struct HistoryView: View {
     }
 }
 
+/// One song's details and how it has been listened to, counted as Most Played and Most Skipped count them.
+struct SongDetailsView: View {
+    @ObservedObject var library: MusicLibrary
+    let track: Track
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let plays = library.snapshot.plays.filter { $0.trackID == track.id }
+        let playedDates = plays.filter { $0.secondsListened > 0 }.compactMap(\.recordDate)
+        List {
+            Section("Song") {
+                LabeledContent("Title", value: track.title)
+                if let artist = track.artist { LabeledContent("Artist", value: artist) }
+                if let album = track.album { LabeledContent("Album", value: album) }
+                if track.duration > 0 { LabeledContent("Length", value: playbackTime(track.duration)) }
+                LabeledContent("Source", value: track.driveSource == nil ? "Offline library" : "Google Drive")
+            }
+            Section("Listening") {
+                LabeledContent("Plays", value: plays.filter(\.countsAsPlay).count.formatted())
+                LabeledContent("Time played", value: playbackTime(plays.reduce(0) { $0 + $1.secondsListened }))
+                LabeledContent("Skips", value: plays.filter(\.countsAsSkip).count.formatted())
+                if let first = playedDates.min() {
+                    LabeledContent("First played", value: first.formatted(date: .abbreviated, time: .shortened))
+                }
+                if let last = playedDates.max() {
+                    LabeledContent("Last played", value: last.formatted(date: .abbreviated, time: .shortened))
+                }
+            }
+            ListEndNote("A play counts once the song plays for 30 seconds or reaches its end. "
+                        + "A skip is pressing Next before most of the song has played.")
+        }
+        .navigationTitle("Song Details")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
+    }
+}
+
 private struct PlayDetailView: View {
     @ObservedObject var library: MusicLibrary
     let player: PlaybackController

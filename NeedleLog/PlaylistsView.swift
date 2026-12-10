@@ -346,6 +346,7 @@ struct SongOptionsMenu: View {
     var removeFromQueue: (() -> Void)? = nil
 
     @State private var showsDeleteConfirmation = false
+    @State private var showsDetails = false
 
     var body: some View {
         let savedTrack = library.resolve(track)
@@ -370,6 +371,11 @@ struct SongOptionsMenu: View {
                 }
             }
             AddToPlaylistMenu(library: library, track: track)
+            Button {
+                showsDetails = true
+            } label: {
+                Label("Song Details", systemImage: "info.circle")
+            }
             if isInLibrary {
                 Button(role: .destructive) {
                     showsDeleteConfirmation = true
@@ -387,6 +393,11 @@ struct SongOptionsMenu: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Options for \(track.title)")
+        .sheet(isPresented: $showsDetails) {
+            NavigationStack {
+                SongDetailsView(library: library, track: savedTrack)
+            }
+        }
         .alert("Delete “\(track.title)”?", isPresented: $showsDeleteConfirmation) {
             Button("Cancel", role: .cancel) {}
             Button("Delete Song", role: .destructive) { library.deleteTracks([savedTrack.id]) }

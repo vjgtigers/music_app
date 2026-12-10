@@ -41,6 +41,23 @@ private struct SongGroup: Hashable {
     let name: String
 }
 
+extension ListeningPlay {
+    /// A play counts toward Most Played after this long, or once it reaches the end of the song.
+    static let minimumPlaySeconds: TimeInterval = 30
+    /// Pressing Next counts as a skip only before this fraction of the song has played.
+    static let skipCutoff = 0.85
+
+    var countsAsPlay: Bool { reachedEnd || secondsListened >= Self.minimumPlaySeconds }
+
+    /// Skips are songs ended with Next, from the app or the Lock Screen, before they were mostly over.
+    /// Going back, picking another song, and interruptions are left out because they don't say the song was unwanted.
+    var countsAsSkip: Bool {
+        guard let details, let end = details.end, end.cause == .next else { return false }
+        if let duration = details.duration, duration > 0, end.position >= duration * Self.skipCutoff { return false }
+        return true
+    }
+}
+
 /// How All Songs and Favorites are ordered.
 private enum LibrarySort: String, CaseIterable, Identifiable {
     case title = "Title"
@@ -159,10 +176,6 @@ private struct SongsFolderView: View {
     @AppStorage(LibrarySort.storageKey) private var sort = LibrarySort.title
 
     private static let rankedFolderLimit = 100
-    /// A play counts toward Most Played after this long, or once it reaches the end of the song.
-    private static let minimumPlaySeconds: TimeInterval = 30
-    /// Pressing Next counts as a skip only before this fraction of the song has played.
-    private static let skipCutoff = 0.85
 
     /// Songs from the listening history, most recently played first.
     private var recentTrackIDs: [UUID] {
@@ -176,19 +189,15 @@ private struct SongsFolderView: View {
 
     private var playCounts: [UUID: Int] {
         var counts: [UUID: Int] = [:]
-        for play in library.snapshot.plays where play.reachedEnd || play.secondsListened >= Self.minimumPlaySeconds {
+        for play in library.snapshot.plays where play.countsAsPlay {
             counts[play.trackID, default: 0] += 1
         }
         return counts
     }
 
-    /// Skips are songs ended with Next, from the app or the Lock Screen, before they were mostly over.
-    /// Going back, picking another song, and interruptions are left out because they don't say the song was unwanted.
     private var skipCounts: [UUID: Int] {
         var counts: [UUID: Int] = [:]
-        for play in library.snapshot.plays {
-            guard let details = play.details, let end = details.end, end.cause == .next else { continue }
-            if let duration = details.duration, duration > 0, end.position >= duration * Self.skipCutoff { continue }
+        for play in library.snapshot.plays where play.countsAsSkip {
             counts[play.trackID, default: 0] += 1
         }
         return counts
