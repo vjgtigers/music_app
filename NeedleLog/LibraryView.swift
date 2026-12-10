@@ -377,8 +377,8 @@ private struct SongsFolderView: View {
         return runs
     }
 
-    /// Play and Shuffle for an artist's or album's songs, like the ones on a playlist.
-    private func groupPlaybackControls(for queue: [Track]) -> some View {
+    /// Play and Shuffle for the songs listed, like the ones on a playlist.
+    private func playbackControls(for queue: [Track]) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 10))
             : AnyLayout(HStackLayout(spacing: 12))
@@ -416,8 +416,8 @@ private struct SongsFolderView: View {
                 Label(issue, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             }
-            if group != nil && !queue.isEmpty {
-                groupPlaybackControls(for: queue)
+            if !queue.isEmpty {
+                playbackControls(for: queue)
                     .listRowSeparator(.hidden)
             }
             if group?.kind == .artist {
