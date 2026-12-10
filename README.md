@@ -34,7 +34,7 @@ Open **Rides**, tap **Start Ride** before leaving, and allow location while usin
 - **Announce Songs While Recording** reads out each new song's title and artist during a ride, with the music lowered for a moment.
 - **Ride Controls** opens very large Previous, Play and Next buttons with your current speed, the time, and the next song, for a phone on the bike's mount. The screen stays on while it's open.
 - **Totals across rides**, at the top of the list, adds up distance, moving time and top speed for every saved ride and charts the distance ridden each of the last 12 weeks. It also ranks songs by your average moving speed while they played, across every ride.
-- Swipe left on a saved ride to delete it. On a ride's page, tap the pencil to name it, and **View on Map** to see the route on a map.
+- Saved rides are grouped by month with each month's distance, and you can search them by name or date. Swipe left on a saved ride to delete it. On a ride's page, tap the pencil to name it, and **View on Map** to see the route on a map.
 - **Export route (GPX)** on a ride shares its route as a GPX file, which most mapping and ride apps can open. **Export all routes (GPX)**, under Ride history, shares every ride's route at once, which also makes a copy of your rides off the phone.
 - **Share summary** sends the ride's distance, times and speeds as text.
 - **Play These Songs**, under the ride's music, plays the songs from that ride in the order they first played.

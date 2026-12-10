@@ -17,6 +17,7 @@ struct RidesView: View {
     @State private var rideToDelete: MotorcycleRide?
     @State private var confirmsFinish = false
     @State private var showsRideControls = false
+    @State private var rideSearch = ""
     @AppStorage(RideRecorder.keepsScreenOnKey) private var keepsScreenOn = false
     @AppStorage(PlaybackController.announcesSongsKey) private var announcesSongs = false
 
@@ -107,7 +108,17 @@ struct RidesView: View {
                     }
                 }
 
-                ForEach(RideMonth.grouping(recorder.rides)) { month in
+                // Searching matches a ride's name or the date it's listed under.
+                let shownRides = rideSearch.isEmpty ? recorder.rides : recorder.rides.filter { ride in
+                    [ride.name, ride.startedAt.formatted(date: .abbreviated, time: .shortened),
+                     ride.startedAt.formatted(.dateTime.month(.wide).year())]
+                        .compactMap { $0 }
+                        .contains { $0.localizedStandardContains(rideSearch) }
+                }
+                if !rideSearch.isEmpty && shownRides.isEmpty {
+                    Text("No rides match “\(rideSearch)”.").foregroundStyle(.secondary)
+                }
+                ForEach(RideMonth.grouping(shownRides)) { month in
                     Section {
                         ForEach(month.rides) { ride in
                             rideRow(ride)
@@ -133,6 +144,7 @@ struct RidesView: View {
                 }
             }
             .navigationTitle("Rides")
+            .searchable(text: $rideSearch, prompt: "Ride names or dates")
             .popsToRoot()
             .fullScreenCover(isPresented: $showsRideControls) {
                 RideControlsView(player: player, recorder: recorder, library: library)
