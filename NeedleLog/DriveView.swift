@@ -122,6 +122,7 @@ private struct DriveFolderView: View {
     @State private var files: [DriveFile]?
     @State private var isLoading = false
     @State private var issue: String?
+    @State private var search = ""
 
     private var isComputers: Bool { id == DriveFile.computers.id }
 
@@ -129,8 +130,9 @@ private struct DriveFolderView: View {
     private var showsComputers: Bool { id == "root" && files != nil }
 
     var body: some View {
-        let folders = (files ?? []).filter(\.isFolder)
-        let songs = (files ?? []).filter { !$0.isFolder }
+        let shownFiles = (files ?? []).filter { search.isEmpty || $0.name.localizedStandardContains(search) }
+        let folders = shownFiles.filter(\.isFolder)
+        let songs = shownFiles.filter { !$0.isFolder }
         let addedFileIDs = playlistFileIDs
         let selectedFileIDs = Set(selection.map(\.id))
         let selectableSongs = songs.filter { $0.canStream && !addedFileIDs.contains($0.id) }
@@ -142,9 +144,9 @@ private struct DriveFolderView: View {
             if let issue, files != nil {
                 Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
-            if !folders.isEmpty || showsComputers {
+            if !folders.isEmpty || (showsComputers && search.isEmpty) {
                 Section("Folders") {
-                    if showsComputers {
+                    if showsComputers && search.isEmpty {
                         NavigationLink(value: DriveFile.computers) {
                             Label(DriveFile.computers.name, systemImage: "laptopcomputer")
                         }
@@ -185,9 +187,12 @@ private struct DriveFolderView: View {
                 } else {
                     ContentUnavailableView("No music or folders", systemImage: "folder")
                 }
+            } else if !search.isEmpty && shownFiles.isEmpty {
+                ContentUnavailableView.search(text: search)
             }
         }
         .navigationTitle(name)
+        .searchable(text: $search, prompt: isComputers ? "Computers" : "Folders and songs")
         .toolbar {
             if let playlist {
                 ToolbarItemGroup(placement: .topBarTrailing) {
