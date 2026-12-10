@@ -323,7 +323,7 @@ private struct SongsFolderView: View {
             }
         case .favorites:
             ContentUnavailableView("No favorites yet", systemImage: "heart",
-                                   description: Text("Tap the heart in the queue to add a song."))
+                                   description: Text("Tap the heart in the queue, or choose Add to Favorites from a song’s ⋯ menu."))
         case .recentlyPlayed:
             ContentUnavailableView("Nothing played yet", systemImage: "clock",
                                    description: Text("Songs you listen to will show up here."))
