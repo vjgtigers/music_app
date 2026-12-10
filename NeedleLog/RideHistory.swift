@@ -6,6 +6,11 @@ struct RidePoint: Codable, Equatable {
     let longitude: Double
     let horizontalAccuracy: Double
     let speed: Double?
+    /// Meters above sea level. Rides recorded before altitude was saved don't have it.
+    var altitude: Double? = nil
+
+    /// The GPS speed, unless it's faster than a motorcycle can go.
+    var usableSpeed: Double? { speed.flatMap { (0...MotorcycleRide.maximumSpeed).contains($0) ? $0 : nil } }
 
     func distance(to point: Self) -> Double {
         let radians = Double.pi / 180
@@ -216,7 +221,191 @@ struct RideAcceleration {
     }
 }
 
+/// How hard the ride was turning at one GPS fix.
+struct RideCorneringSample {
+    let time: Date
+    /// Sideways acceleration in meters per second squared; positive turns right and negative turns left.
+    let lateral: Double
+
+    /// The lean that balances `lateral`, in degrees; positive leans right.
+    var leanAngle: Double { atan(lateral / RideAcceleration.gravity) * 180 / .pi }
+}
+
+/// Cornering estimated from GPS alone: how fast the direction of travel turns, times the speed. It needs no other
+/// sensors, so it also covers rides recorded before it existed.
+///
+/// GPS gives about one position a second, so each direction of travel is measured across at least `span` seconds.
+/// That keeps small position errors from swinging it, but it smooths the sharpest part of a tight corner.
+struct RideCornering {
+    /// The shortest stretch each direction of travel is measured across, on each side of a fix.
+    static let span: TimeInterval = 2
+    /// Below about 11 mph, small GPS position errors swing the direction of travel too much.
+    static let minimumSpeed = 5.0
+    /// Turns that balance at least this lean count as corners.
+    static let cornerLean = 8.0
+    static let cornerThreshold = tan(cornerLean * .pi / 180) * RideAcceleration.gravity
+
+    /// In time order.
+    let samples: [RideCorneringSample]
+    /// The hardest sample of each corner, in time order. A corner needs two samples in a row past
+    /// `cornerThreshold`, turning the same way, which leaves out most single GPS errors and quick lane changes.
+    let corners: [RideCorneringSample]
+
+    init(ride: MotorcycleRide) {
+        let points = ride.points
+        var samples: [RideCorneringSample] = []
+        for (index, point) in points.enumerated() {
+            guard let speed = point.usableSpeed, speed >= Self.minimumSpeed,
+                  let before = Self.neighbor(of: index, in: points, step: -1),
+                  let after = Self.neighbor(of: index, in: points, step: 1) else { continue }
+            let incoming = Self.offset(from: points[before], to: point)
+            let outgoing = Self.offset(from: point, to: points[after])
+            guard hypot(incoming.east, incoming.north) >= 5, hypot(outgoing.east, outgoing.north) >= 5 else { continue }
+            // The angle from the incoming direction to the outgoing one, positive when turning clockwise, to the right.
+            let turn = atan2(incoming.north * outgoing.east - incoming.east * outgoing.north,
+                             incoming.east * outgoing.east + incoming.north * outgoing.north)
+            // Each direction is the one halfway along its stretch, so the two are this far apart in time.
+            let seconds = points[after].time.timeIntervalSince(points[before].time) / 2
+            let lateral = speed * turn / seconds
+            // Larger values come from GPS position errors, as with acceleration.
+            guard abs(lateral) <= RideAcceleration.plausibleLimit else { continue }
+            samples.append(RideCorneringSample(time: point.time, lateral: lateral))
+        }
+        self.samples = samples
+
+        var corners: [RideCorneringSample] = []
+        var turn: [RideCorneringSample] = []
+        func finishTurn() {
+            if turn.count >= 2, let peak = turn.max(by: { abs($0.lateral) < abs($1.lateral) }) { corners.append(peak) }
+            turn = []
+        }
+        for sample in samples {
+            guard abs(sample.lateral) >= Self.cornerThreshold else {
+                finishTurn()
+                continue
+            }
+            if let last = turn.last, sample.time.timeIntervalSince(last.time) > RideAcceleration.maximumFixSpacing
+                || (last.lateral > 0) != (sample.lateral > 0) {
+                finishTurn()
+            }
+            turn.append(sample)
+        }
+        finishTurn()
+        self.corners = corners
+    }
+
+    /// The first fix at least `span` seconds before (`step` -1) or after (`step` 1) the one at `index`, without
+    /// crossing a gap in GPS.
+    private static func neighbor(of index: Int, in points: [RidePoint], step: Int) -> Int? {
+        var current = index
+        while true {
+            let next = current + step
+            guard points.indices.contains(next),
+                  abs(points[next].time.timeIntervalSince(points[current].time)) <= RideAcceleration.maximumFixSpacing
+            else { return nil }
+            if abs(points[next].time.timeIntervalSince(points[index].time)) >= span { return next }
+            current = next
+        }
+    }
+
+    /// Meters east and north from one fix to another, treating the ground between them as flat.
+    private static func offset(from start: RidePoint, to end: RidePoint) -> (east: Double, north: Double) {
+        let metersPerDegree = 6_371_000 * Double.pi / 180
+        var longitude = end.longitude - start.longitude
+        if longitude > 180 { longitude -= 360 }
+        if longitude < -180 { longitude += 360 }
+        return (longitude * metersPerDegree * cos(start.latitude * .pi / 180),
+                (end.latitude - start.latitude) * metersPerDegree)
+    }
+}
+
 extension MotorcycleRide {
+    /// Below this speed, about 3 mph, the ride counts as stopped. Moving time uses the same speed.
+    static let stoppedSpeed = 1.4
+    /// GPS speeds further apart than this aren't joined, so the speed between them is unknown.
+    static let maximumSpeedGap: TimeInterval = 10
+
+    /// The average of the GPS speeds at both ends of the stretch from fix `index` to the next one, or nil when
+    /// either is missing or they're more than `maximumSpeedGap` apart.
+    func speed(afterFix index: Int) -> Double? {
+        guard points.indices.contains(index + 1) else { return nil }
+        let start = points[index]
+        let end = points[index + 1]
+        let gap = end.time.timeIntervalSince(start.time)
+        guard gap > 0, gap <= Self.maximumSpeedGap, let first = start.usableSpeed, let last = end.usableSpeed else { return nil }
+        return (first + last) / 2
+    }
+
+    /// How long the ride spent in each band of GPS speed, each `bandWidth` meters per second wide, starting from 0.
+    /// The last of the `bandCount` bands also holds everything faster. Time without GPS speed isn't counted.
+    func secondsAtSpeeds(bandWidth: Double, bandCount: Int) -> [TimeInterval] {
+        var seconds = Array(repeating: 0.0, count: bandCount)
+        for index in points.indices.dropLast() {
+            guard let speed = speed(afterFix: index) else { continue }
+            let band = min(bandCount - 1, Int(speed / bandWidth))
+            seconds[band] += points[index + 1].time.timeIntervalSince(points[index].time)
+        }
+        return seconds
+    }
+
+    /// Times the ride stood still for at least `minimumDuration`, judged the same way as moving time.
+    func stops(minimumDuration: TimeInterval) -> [DateInterval] {
+        var stops: [DateInterval] = []
+        var current: DateInterval?
+        func finishStop() {
+            if let stop = current, stop.duration >= minimumDuration { stops.append(stop) }
+            current = nil
+        }
+        for index in points.indices.dropLast() {
+            let start = points[index]
+            let end = points[index + 1]
+            let gap = end.time.timeIntervalSince(start.time)
+            guard gap > 0, gap <= Self.maximumFixGap else {
+                finishStop()
+                continue
+            }
+            let moving = end.usableSpeed.map { $0 >= Self.stoppedSpeed } ?? (start.distance(to: end) / gap >= Self.stoppedSpeed)
+            if moving {
+                finishStop()
+            } else if let stop = current, stop.end == start.time {
+                current = DateInterval(start: stop.start, end: end.time)
+            } else {
+                finishStop()
+                current = DateInterval(start: start.time, end: end.time)
+            }
+        }
+        finishStop()
+        return stops
+    }
+
+    /// When songs were paused during the ride: from each pause until the song resumed or ended.
+    func musicPauses(from plays: [ListeningPlay], through date: Date) -> [DateInterval] {
+        let end = endedAt ?? date
+        var pauses: [DateInterval] = []
+        func add(from pausedAt: Date, to resumedAt: Date) {
+            let from = max(startedAt, pausedAt)
+            let to = min(end, resumedAt)
+            if from < to { pauses.append(DateInterval(start: from, end: to)) }
+        }
+        for play in plays {
+            guard let details = play.details else { continue }
+            var pausedAt: Date?
+            for event in details.events {
+                switch event.kind {
+                case .paused:
+                    pausedAt = pausedAt ?? event.time
+                case .resumeRequested, .pauseEnded, .resumed, .ended:
+                    if let pausedAt { add(from: pausedAt, to: event.time) }
+                    pausedAt = nil
+                default:
+                    break
+                }
+            }
+            if let pausedAt { add(from: pausedAt, to: details.lastRecordedAt) }
+        }
+        return pauses.sorted { $0.start < $1.start }
+    }
+
     func musicPlays(from plays: [ListeningPlay], through date: Date) -> [RideMusicPlay] {
         let end = endedAt ?? date
         return plays.compactMap { play in

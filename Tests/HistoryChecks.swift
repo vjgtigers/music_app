@@ -106,6 +106,7 @@ struct HistoryChecks {
         checkDriveRanges()
         checkRides()
         checkRideAcceleration()
+        try checkRideGraphs()
         checkRoadComparisons()
         checkRideReplay()
         print("Listening history, Drive range, and ride checks passed.")
@@ -268,6 +269,69 @@ struct HistoryChecks {
                      "Leave out speed changes faster than a motorcycle can brake")
         precondition(RideAcceleration(ride: ride([(0, 10), (1, 10)])).summary().readingCount == 0,
                      "Report no readings when the speeds don't span 3 seconds")
+    }
+
+    private static func checkRideGraphs() throws {
+        let origin = Date(timeIntervalSince1970: 0)
+        func time(_ seconds: TimeInterval) -> Date { origin.addingTimeInterval(seconds) }
+        func near(_ value: Double?, _ expected: Double) -> Bool { value.map { abs($0 - expected) < 0.001 } ?? false }
+
+        // Riding a 100 m circle at `speed`, with a fix at each listed second.
+        let metersPerDegree = 6_371_000 * Double.pi / 180
+        func circle(clockwise: Bool, speed: Double = 15, seconds: [Int] = Array(0...20)) -> MotorcycleRide {
+            var ride = MotorcycleRide(startedAt: time(0))
+            for second in seconds {
+                let angle = speed / 100 * Double(second) * (clockwise ? 1 : -1)
+                precondition(ride.append(RidePoint(time: time(Double(second)), latitude: 100 * cos(angle) / metersPerDegree,
+                                                   longitude: 100 * sin(angle) / metersPerDegree, horizontalAccuracy: 4,
+                                                   speed: speed)))
+            }
+            return ride
+        }
+        let right = RideCornering(ride: circle(clockwise: true))
+        precondition(right.samples.count == 17 && right.samples.allSatisfy { near($0.lateral, 2.25) },
+                     "Turning right around a 100 m circle at 15 m/s is 2.25 m/s² of cornering, skipping fixes near the ends")
+        precondition(right.corners.count == 1 && near(right.corners.first?.leanAngle, atan(2.25 / 9.80665) * 180 / .pi),
+                     "One steady turn is one corner, with the lean that balances it")
+        let left = RideCornering(ride: circle(clockwise: false))
+        precondition(left.samples.allSatisfy { near($0.lateral, -2.25) } && (left.corners.first?.leanAngle ?? 0) < 0,
+                     "Left turns are negative")
+        precondition(RideCornering(ride: circle(clockwise: true, speed: 4)).samples.isEmpty,
+                     "Leave out cornering below 5 m/s, where GPS direction is too noisy")
+        let interrupted = RideCornering(ride: circle(clockwise: true, seconds: Array(0...8) + Array(14...22)))
+        precondition(interrupted.samples.count == 10 && interrupted.corners.count == 2,
+                     "Never measure a direction across a gap in GPS")
+
+        // 10 m/s, a 13 s stop, 10 m/s, a 6 s stop, then 10 m/s again.
+        let speeds = Array(repeating: 10.0, count: 5) + Array(repeating: 0.0, count: 13) + Array(repeating: 10.0, count: 5)
+            + Array(repeating: 0.0, count: 6) + Array(repeating: 10.0, count: 4)
+        var errands = MotorcycleRide(startedAt: time(0))
+        var meters = 0.0
+        for (second, speed) in speeds.enumerated() {
+            if second > 0 { meters += (speeds[second - 1] + speed) / 2 }
+            precondition(errands.append(RidePoint(time: time(Double(second)), latitude: 0, longitude: meters / metersPerDegree,
+                                                  horizontalAccuracy: 4, speed: speed)))
+        }
+        precondition(errands.stops(minimumDuration: 10) == [DateInterval(start: time(4), end: time(17))],
+                     "Find stops by the moving-time rule and leave out short ones")
+        precondition(errands.secondsAtSpeeds(bandWidth: 5, bandCount: 3) == [17, 4, 11],
+                     "Add each stretch's time to the band of its average speed, with faster speeds in the last band")
+        var gap = MotorcycleRide(startedAt: time(0))
+        gap.append(RidePoint(time: time(0), latitude: 0, longitude: 0, horizontalAccuracy: 4, speed: 10))
+        gap.append(RidePoint(time: time(12), latitude: 0, longitude: 120 / metersPerDegree, horizontalAccuracy: 4, speed: 10))
+        precondition(gap.points.count == 2 && gap.speed(afterFix: 0) == nil && gap.secondsAtSpeeds(bandWidth: 5, bandCount: 3) == [0, 0, 0],
+                     "Leave time between GPS speeds more than 10 s apart uncounted")
+
+        let demo = RideDemo.sample
+        let ride = demo.rides[0]
+        precondition(ride.musicPauses(from: demo.history.plays, through: ride.lastRecordedAt)
+                        == [DateInterval(start: ride.points[23].time, end: ride.points[31].time)],
+                     "Find a pause during the ride and when the song resumed")
+
+        let saved = RidePoint(time: time(0), latitude: 1, longitude: 2, horizontalAccuracy: 3, speed: 4, altitude: 120)
+        let reloaded = try JSONDecoder().decode(RidePoint.self, from: JSONEncoder().encode(saved))
+        let older = try JSONDecoder().decode(RidePoint.self, from: Data(#"{"time":0,"latitude":1,"longitude":2,"horizontalAccuracy":3,"speed":4}"#.utf8))
+        precondition(reloaded == saved && older.altitude == nil, "Save altitude, and still open rides saved without it")
     }
 
     private static func checkDriveRanges() {

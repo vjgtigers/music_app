@@ -106,7 +106,7 @@ private struct RideDetailView: View {
                     RideTrace(points: ride.points).frame(height: 180)
                     if moreGraphsUnlocked {
                         NavigationLink {
-                            RideGraphsView(ride: ride, isDemo: isDemo)
+                            RideGraphsView(ride: ride, history: history, isDemo: isDemo)
                         } label: {
                             Label("More graphs", systemImage: "chart.xyaxis.line")
                         }
@@ -166,7 +166,7 @@ private struct RideDetailView: View {
         .alert("Subscribe to Unlock", isPresented: $showsSubscribePrompt) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("More graphs, like g-force through the ride, come with a Needle Log subscription.")
+            Text("More graphs, like speed with your songs, lean angle and g-force, come with a Needle Log subscription.")
         }
     }
 
@@ -186,33 +186,709 @@ private struct RideDetailView: View {
 /// Extra graphs for a ride, part of the planned subscription.
 private struct RideGraphsView: View {
     let ride: MotorcycleRide
+    let history: LibrarySnapshot
     let isDemo: Bool
+    @State private var data: RideGraphData?
+    @State private var songMeasure = SongMeasure.speed
+    @State private var routeColoring = RouteColoring.speed
+
+    private enum SongMeasure: Hashable { case speed, braking }
+    private enum RouteColoring: Hashable { case speed, acceleration }
 
     var body: some View {
-        let acceleration = RideAcceleration(ride: ride)
-        List {
-            Section("G-force") {
-                if acceleration.samples.isEmpty {
-                    Text("Not enough GPS speed readings to graph g-force on this ride.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    GForceChart(ride: ride, samples: acceleration.samples)
+        Group {
+            if let data {
+                List {
+                    speedSection(data)
+                    timelineSection(data)
+                    songsSection(data)
+                    routeSection(data)
+                    speedBandsSection(data)
+                    stopsSection(data)
+                    gForceSection(data)
+                    corneringSection(data)
+                    leanSection(data)
+                    // Keep this last section free of a footer. The space every list keeps clear of the mini-player
+                    // is placed between the last section and its footer, which would push a footer far below.
+                    elevationSection(data)
                 }
+            } else {
+                ProgressView("Drawing graphs…")
             }
-
-            // A row in its own section instead of a footer. The space every list keeps clear of the mini-player is
-            // placed between the last section and its footer, which pushed a footer far below the graph.
-            // A spacing of 0 keeps this note right under the graph.
-            Section {
-                Text("Above zero is speeding up and below zero is braking. The dashed lines mark 0.3 g. " + rideAccelerationNote)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .listRowBackground(Color.clear)
-            }
-            .listSectionSpacing(0)
         }
         .navigationTitle(isDemo ? "Demo graphs" : "More graphs")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard data == nil else { return }
+            let ride = self.ride
+            let history = self.history
+            data = await Task.detached(priority: .userInitiated) { RideGraphData(ride: ride, history: history) }.value
+        }
+    }
+
+    private func speedSection(_ data: RideGraphData) -> some View {
+        Section {
+            if data.speedPoints.isEmpty {
+                Text("Not enough GPS speed readings to graph speed on this ride.").foregroundStyle(.secondary)
+            } else {
+                SpeedSongsChart(data: data)
+            }
+        } header: {
+            Text("Speed and songs")
+        } footer: {
+            Text("Each shaded band is a song, and the shade changes when the song does. Dots along the bottom mark pauses and skips.")
+        }
+    }
+
+    private func timelineSection(_ data: RideGraphData) -> some View {
+        Section {
+            MusicTimelineChart(data: data)
+            LabeledContent("Playing", value: playbackTime(data.playingSeconds))
+            LabeledContent("Paused", value: playbackTime(data.pausedSeconds))
+            LabeledContent("No music", value: playbackTime(data.silentSeconds))
+            LabeledContent("Skips", value: rideTimes(data.skipCount))
+            LabeledContent("Rewinds", value: rideTimes(data.rewindCount))
+        } header: {
+            Text("Music timeline")
+        } footer: {
+            Text("The top row shows when music played, was paused, or was off. Skips and seeks are marked below it.")
+        }
+    }
+
+    private func songsSection(_ data: RideGraphData) -> some View {
+        let bySpeed = songMeasure == .speed
+        let bars = data.songs.compactMap { song -> SongComparisonChart.Bar? in
+            let value = bySpeed ? song.averageSpeed.map(mph) : song.hardestBraking.map { $0 / RideAcceleration.gravity }
+            return value.map { SongComparisonChart.Bar(id: song.label, value: $0) }
+        }
+        .sorted { $0.value > $1.value }
+        return Section {
+            if data.songs.isEmpty {
+                Text("No songs played during this ride.").foregroundStyle(.secondary)
+            } else {
+                Picker("Compare by", selection: $songMeasure) {
+                    Text("Average speed").tag(SongMeasure.speed)
+                    Text("Hardest braking").tag(SongMeasure.braking)
+                }
+                .pickerStyle(.segmented)
+                if bars.isEmpty {
+                    Text(bySpeed ? "Not enough GPS speed readings while songs played." : "No braking was measured while songs played.")
+                        .foregroundStyle(.secondary)
+                } else if bySpeed {
+                    SongComparisonChart(bars: bars, color: .teal, reference: data.ride.averageMovingSpeed.map(mph)) {
+                        $0.formatted(.number.precision(.fractionLength(1))) + " mph"
+                    }
+                } else {
+                    SongComparisonChart(bars: bars, color: .orange, reference: nil) {
+                        $0.formatted(.number.precision(.fractionLength(2))) + " g"
+                    }
+                }
+            }
+        } header: {
+            Text("Songs compared")
+        } footer: {
+            Text(bySpeed ? "Average moving speed while each song played. The dashed line is the whole ride's average."
+                 : "The hardest braking while each song played. " + rideAccelerationNote)
+        }
+    }
+
+    private func routeSection(_ data: RideGraphData) -> some View {
+        Section {
+            Picker("Color by", selection: $routeColoring) {
+                Text("Speed").tag(RouteColoring.speed)
+                Text("Braking and speeding up").tag(RouteColoring.acceleration)
+            }
+            .pickerStyle(.segmented)
+            if routeColoring == .speed {
+                RideTrace(points: data.ride.points,
+                          legColors: data.legSpeeds.map { $0.map { routeSpeedColor($0 / data.peakLegSpeed) } })
+                    .frame(height: 220)
+                ColorScaleLegend(leading: "0 mph", colors: stride(from: 0.0, through: 1, by: 0.25).map(routeSpeedColor),
+                                 trailing: rideSpeed(data.peakLegSpeed))
+            } else {
+                RideTrace(points: data.ride.points, legColors: data.legAccelerations.map { $0.map(routeAccelerationColor) })
+                    .frame(height: 220)
+                ColorScaleLegend(leading: "Braking", colors: [.orange, .orange.opacity(0.2), .teal.opacity(0.2), .teal],
+                                 trailing: "Speeding up")
+            }
+        } header: {
+            Text("Route colors")
+        } footer: {
+            Text(routeColoring == .speed ? "Gray parts of the route have no GPS speed."
+                 : "The strongest colors mean 0.3 g or more. Gray parts of the route have no GPS speed.")
+        }
+    }
+
+    private func speedBandsSection(_ data: RideGraphData) -> some View {
+        Section {
+            if data.speedBands.allSatisfy({ $0.seconds == 0 }) {
+                Text("Not enough GPS speed readings to measure this ride.").foregroundStyle(.secondary)
+            } else {
+                SpeedBandChart(bands: data.speedBands)
+            }
+        } header: {
+            Text("Time at each speed")
+        } footer: {
+            Text("Time between GPS speed readings, grouped by their average. Time without GPS speed isn't counted.")
+        }
+    }
+
+    private func stopsSection(_ data: RideGraphData) -> some View {
+        Section {
+            LabeledContent("Stops", value: data.stops.isEmpty ? "None" : data.stops.count.formatted())
+            if !data.stops.isEmpty {
+                StopsChart(data: data)
+                LabeledContent("Time stopped", value: playbackTime(data.stops.reduce(0) { $0 + $1.duration }))
+                LabeledContent("Longest stop", value: playbackTime(data.stops.map(\.duration).max() ?? 0))
+            }
+        } header: {
+            Text("Stops")
+        } footer: {
+            Text("Stops of 10 seconds or more below about 3 mph, the same cutoff moving time uses.")
+        }
+    }
+
+    private func gForceSection(_ data: RideGraphData) -> some View {
+        Section {
+            if data.acceleration.samples.isEmpty {
+                Text("Not enough GPS speed readings to graph g-force on this ride.").foregroundStyle(.secondary)
+            } else {
+                GForceChart(ride: data.ride, samples: data.acceleration.samples)
+            }
+        } header: {
+            Text("G-force")
+        } footer: {
+            Text("Above zero is speeding up and below zero is braking. The dashed lines mark 0.3 g. " + rideAccelerationNote)
+        }
+    }
+
+    private func corneringSection(_ data: RideGraphData) -> some View {
+        let lateral = data.cornering.samples.map(\.lateral)
+        return Section {
+            if lateral.isEmpty {
+                Text("Not enough GPS readings above 11 mph to estimate cornering on this ride.").foregroundStyle(.secondary)
+            } else {
+                if !data.corneringDots.isEmpty { CorneringChart(dots: data.corneringDots) }
+                LabeledContent("Hardest left cornering", value: lateral.filter { $0 < 0 }.min().map(rideAcceleration) ?? "None")
+                LabeledContent("Hardest right cornering", value: lateral.filter { $0 > 0 }.max().map(rideAcceleration) ?? "None")
+            }
+        } header: {
+            Text("Cornering and braking")
+        } footer: {
+            Text("Each dot is a moment of the ride. Cornering is estimated from how fast the GPS direction of travel "
+                 + "turns above 11 mph, so it's rough and reads lower than the tightest part of a corner.")
+        }
+    }
+
+    private func leanSection(_ data: RideGraphData) -> some View {
+        let corners = data.cornering.corners
+        return Section {
+            if data.cornering.samples.isEmpty {
+                Text("Not enough GPS readings above 11 mph to estimate lean on this ride.").foregroundStyle(.secondary)
+            } else if corners.isEmpty {
+                Text("No corners leaned \(rideDegrees(RideCornering.cornerLean)) or more.").foregroundStyle(.secondary)
+            } else {
+                LeanChart(data: data)
+                LabeledContent("Corners", value: corners.count.formatted())
+                LabeledContent("Deepest left lean",
+                               value: corners.map(\.leanAngle).filter { $0 < 0 }.min().map(rideDegrees) ?? "None")
+                LabeledContent("Deepest right lean",
+                               value: corners.map(\.leanAngle).filter { $0 > 0 }.max().map(rideDegrees) ?? "None")
+            }
+        } header: {
+            Text("Lean angle (estimate)")
+        } footer: {
+            Text("The lean that balances each corner's estimated cornering, counting corners of "
+                 + "\(rideDegrees(RideCornering.cornerLean)) or more. Tire width and how you sit change a real lean by a "
+                 + "few degrees, and motion sensors would measure it more closely.")
+        }
+    }
+
+    private func elevationSection(_ data: RideGraphData) -> some View {
+        Section("Elevation") {
+            if data.elevation.isEmpty {
+                Text("No elevation was saved on this ride. Rides recorded from now on save it.").foregroundStyle(.secondary)
+            } else {
+                ElevationChart(data: data)
+                LabeledContent("Highest", value: rideFeet(data.elevation.map(\.value).max() ?? 0))
+                LabeledContent("Lowest", value: rideFeet(data.elevation.map(\.value).min() ?? 0))
+                Text("GPS elevation can be off by 30 feet or more.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// A value at a moment of the ride, for line charts.
+private struct RideChartPoint: Identifiable {
+    let id: Int
+    let minutes: Double
+    let value: Double
+    /// Points in different runs sit on either side of a gap in GPS and aren't joined.
+    let run: Int
+}
+
+/// Everything the More graphs page draws, worked out once when the page opens.
+private struct RideGraphData {
+    struct Song: Identifiable {
+        let id: UUID
+        /// The title, numbered when two songs share it so each gets its own bar.
+        let label: String
+        let windows: [DateInterval]
+        let averageSpeed: Double?
+        /// In meters per second squared, as a positive number.
+        let hardestBraking: Double?
+    }
+
+    /// One stretch of a song playing, in minutes into the ride.
+    struct SongSpan: Identifiable {
+        let id: Int
+        let start: Double
+        let end: Double
+        /// Flips each time the song changes, so neighboring songs are told apart.
+        let shaded: Bool
+    }
+
+    struct SpeedBand: Identifiable {
+        /// The band's label in mph, such as 20–40.
+        let id: String
+        let seconds: TimeInterval
+    }
+
+    struct CorneringDot: Identifiable {
+        let id: Int
+        /// In g; positive turns right.
+        let lateral: Double
+        /// In g; positive speeds up.
+        let longitudinal: Double
+    }
+
+    static let speedBandMPH = 20
+    static let speedBandCount = 5
+    static let minimumStop: TimeInterval = 10
+    /// Charts with more points than this are thinned out to keep them quick to draw.
+    static let maximumChartPoints = 1_000
+
+    let ride: MotorcycleRide
+    let replay: RideReplay
+    let durationMinutes: Double
+    let speedPoints: [RideChartPoint]
+    let songs: [Song]
+    let songSpans: [SongSpan]
+    let pauses: [DateInterval]
+    /// Pauses and skips, marked on the speed graph.
+    let songMarkers: [ReplayAction]
+    /// Skips and seeks, marked on the music timeline.
+    let timelineMarkers: [ReplayAction]
+    let playingSeconds: TimeInterval
+    let pausedSeconds: TimeInterval
+    let silentSeconds: TimeInterval
+    let skipCount: Int
+    let rewindCount: Int
+    /// For each stretch between neighboring GPS fixes.
+    let legSpeeds: [Double?]
+    let legAccelerations: [Double?]
+    let peakLegSpeed: Double
+    let speedBands: [SpeedBand]
+    let stops: [DateInterval]
+    let acceleration: RideAcceleration
+    let cornering: RideCornering
+    let corneringDots: [CorneringDot]
+    /// In feet.
+    let elevation: [RideChartPoint]
+
+    init(ride: MotorcycleRide, history: LibrarySnapshot) {
+        self.ride = ride
+        let replay = RideReplay(ride: ride, history: history)
+        self.replay = replay
+        durationMinutes = max(0.1, replay.duration / 60)
+        let start = ride.startedAt
+        func minutes(_ date: Date) -> Double { date.timeIntervalSince(start) / 60 }
+
+        var speedPoints: [RideChartPoint] = []
+        for (run, points) in replay.speedRuns.enumerated() {
+            for point in points {
+                speedPoints.append(RideChartPoint(id: speedPoints.count, minutes: point.offset / 60, value: mph(point.speed), run: run))
+            }
+        }
+        self.speedPoints = speedPoints
+
+        let acceleration = RideAcceleration(ride: ride)
+        self.acceleration = acceleration
+        var titles: [String: Int] = [:]
+        songs = ride.musicTracks(from: history.plays, through: ride.lastRecordedAt).map { song in
+            let title = replay.tracks[song.id]?.title ?? "Unknown track"
+            let number = (titles[title] ?? 0) + 1
+            titles[title] = number
+            let windows = song.windows
+            let braking = acceleration.summary { sample in windows.contains { $0.contains(sample.time) } }.hardestBraking
+            return Song(id: song.id, label: number > 1 ? "\(title) (\(number))" : title, windows: windows,
+                        averageSpeed: ride.compareSpeed(during: windows).averageDuringSong,
+                        hardestBraking: braking.map { -$0.acceleration })
+        }
+
+        var spans: [SongSpan] = []
+        var shaded = false
+        var previousSong: UUID?
+        let windows = songs.flatMap { song in song.windows.map { (song: song.id, window: $0) } }.sorted { $0.window.start < $1.window.start }
+        for (song, window) in windows {
+            if let previousSong, previousSong != song { shaded.toggle() }
+            previousSong = song
+            spans.append(SongSpan(id: spans.count, start: minutes(window.start), end: minutes(window.end), shaded: shaded))
+        }
+        songSpans = spans
+
+        let pauses = ride.musicPauses(from: history.plays, through: ride.lastRecordedAt)
+        self.pauses = pauses
+        songMarkers = replay.actions.filter { ["Paused", "Skipped"].contains($0.title) }
+        timelineMarkers = replay.actions.filter { ["Skipped", "Rewound", "Sought forward"].contains($0.title) }
+        skipCount = timelineMarkers.filter { $0.title == "Skipped" }.count
+        rewindCount = timelineMarkers.filter { $0.title == "Rewound" }.count
+        playingSeconds = Self.totalSeconds(windows.map(\.window))
+        pausedSeconds = Self.totalSeconds(pauses)
+        silentSeconds = max(0, replay.duration - playingSeconds - pausedSeconds)
+
+        let points = ride.points
+        let legs = points.indices.dropLast()
+        legSpeeds = legs.map { ride.speed(afterFix: $0) }
+        legAccelerations = legs.map { index in
+            let gap = points[index + 1].time.timeIntervalSince(points[index].time)
+            return acceleration.acceleration(at: points[index].time.addingTimeInterval(gap / 2))
+        }
+        peakLegSpeed = max(1, legSpeeds.compactMap { $0 }.max() ?? 0)
+
+        let bandSeconds = ride.secondsAtSpeeds(bandWidth: Double(Self.speedBandMPH) * 1_609.344 / 3_600,
+                                               bandCount: Self.speedBandCount)
+        speedBands = bandSeconds.enumerated().map { index, seconds in
+            let low = index * Self.speedBandMPH
+            let label = index == Self.speedBandCount - 1 ? "\(low)+" : "\(low)–\(low + Self.speedBandMPH)"
+            return SpeedBand(id: label, seconds: seconds)
+        }
+        stops = ride.stops(minimumDuration: Self.minimumStop)
+
+        let cornering = RideCornering(ride: ride)
+        self.cornering = cornering
+        let pairs = cornering.samples.compactMap { sample in
+            acceleration.acceleration(at: sample.time).map { (lateral: sample.lateral, longitudinal: $0) }
+        }
+        let dotStep = max(1, Int((Double(pairs.count) / Double(Self.maximumChartPoints)).rounded(.up)))
+        corneringDots = stride(from: 0, to: pairs.count, by: dotStep).map { index in
+            CorneringDot(id: index, lateral: pairs[index].lateral / RideAcceleration.gravity,
+                         longitudinal: pairs[index].longitudinal / RideAcceleration.gravity)
+        }
+
+        var elevation: [RideChartPoint] = []
+        let measured = points.filter { $0.altitude != nil }
+        let elevationStep = max(1, Int((Double(measured.count) / Double(Self.maximumChartPoints)).rounded(.up)))
+        var run = 0
+        var previousTime: Date?
+        for (index, point) in measured.enumerated() {
+            guard let altitude = point.altitude else { continue }
+            if let previousTime, point.time.timeIntervalSince(previousTime) > MotorcycleRide.maximumFixGap { run += 1 }
+            previousTime = point.time
+            // Thin out long rides, but keep the first point after each gap so runs stay apart.
+            let startsRun = elevation.last.map { $0.run != run } ?? true
+            guard startsRun || index.isMultiple(of: elevationStep) || index == measured.count - 1 else { continue }
+            elevation.append(RideChartPoint(id: elevation.count, minutes: minutes(point.time), value: altitude * 3.28084, run: run))
+        }
+        self.elevation = elevation
+    }
+
+    func minutes(_ date: Date) -> Double { date.timeIntervalSince(ride.startedAt) / 60 }
+
+    /// The time covered by `intervals`, counting overlaps once.
+    private static func totalSeconds(_ intervals: [DateInterval]) -> TimeInterval {
+        var total = 0.0
+        var reached: Date?
+        for interval in intervals.sorted(by: { $0.start < $1.start }) {
+            let start = max(interval.start, reached ?? interval.start)
+            if interval.end > start { total += interval.end.timeIntervalSince(start) }
+            reached = max(reached ?? interval.end, interval.end)
+        }
+        return total
+    }
+}
+
+/// Speed through the ride over shaded bands for the songs that played. Tapping shows the song and speed at that time.
+private struct SpeedSongsChart: View {
+    let data: RideGraphData
+    @State private var selectedMinute: Double?
+
+    var body: some View {
+        let peak = data.speedPoints.map(\.value).max() ?? 0
+        let top = max(10, (peak / 10).rounded(.up) * 10)
+        VStack(alignment: .leading, spacing: 6) {
+            Chart {
+                ForEach(data.songSpans) { span in
+                    RectangleMark(xStart: .value("Minutes", span.start), xEnd: .value("Minutes", span.end))
+                        .foregroundStyle(Color.teal.opacity(span.shaded ? 0.35 : 0.15))
+                }
+                ForEach(data.speedPoints) { point in
+                    LineMark(x: .value("Minutes", point.minutes), y: .value("mph", point.value),
+                             series: .value("Run", point.run))
+                        .foregroundStyle(Color.primary)
+                        .lineStyle(StrokeStyle(lineWidth: 1.5))
+                }
+                ForEach(data.songMarkers) { action in
+                    PointMark(x: .value("Minutes", action.offset / 60), y: .value("mph", 0.0))
+                        .foregroundStyle(by: .value("Action", action.title))
+                        .symbolSize(40)
+                }
+                if let selectedMinute {
+                    RuleMark(x: .value("Minutes", selectedMinute))
+                        .foregroundStyle(Color.orange)
+                }
+            }
+            .chartForegroundStyleScale { (name: String) in musicColor(name) }
+            .chartXScale(domain: 0...data.durationMinutes)
+            .chartYScale(domain: 0...top)
+            .chartXAxisLabel("Minutes into the ride")
+            .chartYAxisLabel("mph")
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(Color.clear)
+                        .contentShape(Rectangle())
+                        .onTapGesture { location in select(at: location, proxy: proxy, geometry: geometry) }
+                }
+            }
+            .frame(height: 240)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Speed through the ride, with the songs that played")
+            .accessibilityValue("Top speed \(Int(peak.rounded())) mph, \(data.songs.count) songs")
+
+            Text(selection)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private var selection: String {
+        guard let selectedMinute else { return "Tap the graph to see the song and speed at that moment." }
+        let offset = selectedMinute * 60
+        let speed = data.replay.location(at: offset)?.speed.map { rideSpeed($0) } ?? "No GPS speed"
+        let song = data.replay.song(at: offset).map { data.replay.tracks[$0.trackID]?.title ?? "Unknown track" } ?? "No music"
+        return "\(playbackTime(offset)) into the ride · \(speed) · \(song)"
+    }
+
+    private func select(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
+        guard let plot = proxy.plotFrame,
+              let minute = proxy.value(atX: location.x - geometry[plot].origin.x, as: Double.self) else { return }
+        selectedMinute = min(max(minute, 0), data.durationMinutes)
+    }
+}
+
+/// When music played, was paused, or was off through the ride, with skips and seeks marked below.
+private struct MusicTimelineChart: View {
+    let data: RideGraphData
+
+    var body: some View {
+        Chart {
+            RectangleMark(xStart: .value("Minutes", 0.0), xEnd: .value("Minutes", data.durationMinutes),
+                          y: .value("Row", "Music"), height: .fixed(22))
+                .foregroundStyle(by: .value("State", "No music"))
+            ForEach(Array(data.pauses.enumerated()), id: \.offset) { _, pause in
+                RectangleMark(xStart: .value("Minutes", data.minutes(pause.start)), xEnd: .value("Minutes", data.minutes(pause.end)),
+                              y: .value("Row", "Music"), height: .fixed(22))
+                    .foregroundStyle(by: .value("State", "Paused"))
+            }
+            ForEach(data.songSpans) { span in
+                RectangleMark(xStart: .value("Minutes", span.start), xEnd: .value("Minutes", span.end),
+                              y: .value("Row", "Music"), height: .fixed(22))
+                    .foregroundStyle(by: .value("State", "Playing"))
+            }
+            ForEach(data.timelineMarkers) { action in
+                PointMark(x: .value("Minutes", action.offset / 60), y: .value("Row", "Skips and seeks"))
+                    .foregroundStyle(by: .value("State", action.title))
+                    .symbolSize(40)
+            }
+        }
+        .chartForegroundStyleScale { (name: String) in musicColor(name) }
+        .chartXScale(domain: 0...data.durationMinutes)
+        .chartXAxisLabel("Minutes into the ride")
+        .frame(height: data.timelineMarkers.isEmpty ? 100 : 140)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Music through the ride")
+        .accessibilityValue("Playing \(playbackTime(data.playingSeconds)), paused \(playbackTime(data.pausedSeconds))")
+    }
+}
+
+/// One bar per song, largest first, with the song's title above its bar.
+private struct SongComparisonChart: View {
+    struct Bar: Identifiable {
+        /// The song's label.
+        let id: String
+        let value: Double
+    }
+
+    let bars: [Bar]
+    let color: Color
+    /// Drawn as a dashed line, such as the whole ride's average.
+    let reference: Double?
+    let format: (Double) -> String
+
+    var body: some View {
+        Chart {
+            ForEach(bars) { bar in
+                BarMark(x: .value("Value", bar.value), y: .value("Song", bar.id), height: .fixed(14))
+                    .foregroundStyle(color)
+                    .annotation(position: .top, alignment: .leading, spacing: 2) {
+                        Text("\(bar.id) · \(format(bar.value))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+            }
+            if let reference {
+                RuleMark(x: .value("Value", reference))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+        .chartYAxis(.hidden)
+        .frame(height: CGFloat(bars.count) * 40 + 30)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Songs compared")
+        .accessibilityValue(bars.map { "\($0.id), \(format($0.value))" }.joined(separator: "; "))
+    }
+}
+
+/// A color scale under a colored route, from its lowest value to its highest.
+private struct ColorScaleLegend: View {
+    let leading: String
+    let colors: [Color]
+    let trailing: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(leading)
+            Capsule()
+                .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+                .frame(height: 8)
+            Text(trailing)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct SpeedBandChart: View {
+    let bands: [RideGraphData.SpeedBand]
+
+    var body: some View {
+        Chart(bands) { band in
+            BarMark(x: .value("mph", band.id), y: .value("Minutes", band.seconds / 60))
+                .foregroundStyle(Color.teal)
+                .annotation(position: .top) {
+                    Text(playbackTime(band.seconds)).font(.caption2).foregroundStyle(.secondary)
+                }
+        }
+        .chartXAxisLabel("mph")
+        .chartYAxisLabel("Minutes")
+        .frame(height: 200)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Time at each speed")
+        .accessibilityValue(bands.map { "\($0.id) mph, \(playbackTime($0.seconds))" }.joined(separator: "; "))
+    }
+}
+
+/// Each stop as a bar at the time it started, as tall as it lasted.
+private struct StopsChart: View {
+    let data: RideGraphData
+
+    var body: some View {
+        Chart {
+            ForEach(Array(data.stops.enumerated()), id: \.offset) { _, stop in
+                BarMark(x: .value("Minutes into the ride", data.minutes(stop.start)),
+                        y: .value("Minutes stopped", stop.duration / 60), width: .fixed(5))
+                    .foregroundStyle(Color.orange)
+            }
+        }
+        .chartXScale(domain: 0...data.durationMinutes)
+        .chartXAxisLabel("Minutes into the ride")
+        .chartYAxisLabel("Minutes stopped")
+        .frame(height: 180)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Stops through the ride")
+        .accessibilityValue("\(data.stops.count) stops")
+    }
+}
+
+/// Cornering against braking and speeding up, one dot per moment, like a track-day friction circle.
+private struct CorneringChart: View {
+    let dots: [RideGraphData.CorneringDot]
+
+    var body: some View {
+        let peak = dots.map { max(abs($0.lateral), abs($0.longitudinal)) }.max() ?? 0
+        let limit = max(0.5, (peak * 10).rounded(.up) / 10)
+        Chart {
+            RuleMark(x: .value("Cornering", 0.0)).foregroundStyle(Color.secondary)
+            RuleMark(y: .value("Speeding up", 0.0)).foregroundStyle(Color.secondary)
+            ForEach(dots) { dot in
+                PointMark(x: .value("Cornering", dot.lateral), y: .value("Speeding up", dot.longitudinal))
+                    .symbolSize(14)
+                    .foregroundStyle(Color.teal.opacity(0.5))
+            }
+        }
+        .chartXScale(domain: -limit...limit)
+        .chartYScale(domain: -limit...limit)
+        .chartXAxisLabel("Cornering g, left (−) to right (+)")
+        .chartYAxisLabel("Braking (−) to speeding up (+), g")
+        .frame(height: 280)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Cornering against braking and speeding up")
+        .accessibilityValue("\(dots.count) moments, up to \(peak.formatted(.number.precision(.fractionLength(2)))) g")
+    }
+}
+
+/// The deepest estimated lean of each corner, at the time it happened.
+private struct LeanChart: View {
+    let data: RideGraphData
+
+    var body: some View {
+        Chart {
+            ForEach(Array(data.cornering.corners.enumerated()), id: \.offset) { _, corner in
+                BarMark(x: .value("Minutes", data.minutes(corner.time)), y: .value("Degrees", abs(corner.leanAngle)),
+                        width: .fixed(4))
+                    .foregroundStyle(by: .value("Side", corner.lateral < 0 ? "Left" : "Right"))
+            }
+        }
+        .chartForegroundStyleScale(["Left": Color.indigo, "Right": Color.teal])
+        .chartXScale(domain: 0...data.durationMinutes)
+        .chartXAxisLabel("Minutes into the ride")
+        .chartYAxisLabel("Degrees of lean")
+        .frame(height: 200)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Estimated lean in each corner")
+        .accessibilityValue("\(data.cornering.corners.count) corners")
+    }
+}
+
+private struct ElevationChart: View {
+    let data: RideGraphData
+
+    var body: some View {
+        Chart(data.elevation) { point in
+            LineMark(x: .value("Minutes", point.minutes), y: .value("Feet", point.value), series: .value("Run", point.run))
+                .foregroundStyle(Color.green)
+        }
+        .chartYScale(domain: .automatic(includesZero: false))
+        .chartXScale(domain: 0...data.durationMinutes)
+        .chartXAxisLabel("Minutes into the ride")
+        .chartYAxisLabel("Feet")
+        .frame(height: 200)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Elevation through the ride")
     }
 }
 
@@ -434,6 +1110,8 @@ private struct RideTrace: View {
     let points: [RidePoint]
     var highlights: [RideRouteSection] = []
     var marker: ReplayRoutePosition? = nil
+    /// A color for the stretch after each fix; nil leaves that stretch gray.
+    var legColors: [Color?] = []
 
     var body: some View {
         Canvas { context, size in
@@ -463,7 +1141,15 @@ private struct RideTrace: View {
                 }
             }
             let style = StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)
-            context.stroke(path, with: .color(highlights.isEmpty ? .teal : .gray.opacity(0.4)), style: style)
+            context.stroke(path, with: .color(highlights.isEmpty && legColors.isEmpty ? .teal : .gray.opacity(0.4)), style: style)
+            for (index, color) in legColors.enumerated() where index + 1 < screenPoints.count {
+                guard let color,
+                      points[index + 1].time.timeIntervalSince(points[index].time) <= MotorcycleRide.maximumFixGap else { continue }
+                var leg = Path()
+                leg.move(to: screenPoints[index])
+                leg.addLine(to: screenPoints[index + 1])
+                context.stroke(leg, with: .color(color), style: style)
+            }
             var highlighted = Path()
             for leg in highlights {
                 let start = screenPoints[leg.pointIndex]
@@ -485,7 +1171,8 @@ private struct RideTrace: View {
                 context.stroke(dot, with: .color(.white), lineWidth: 1.5)
             }
         }
-        .accessibilityLabel(highlights.isEmpty ? "Recorded route outline" : "Route sections highlighted during playback")
+        .accessibilityLabel(!legColors.isEmpty ? "Route outline, colored along the way"
+                            : highlights.isEmpty ? "Recorded route outline" : "Route sections highlighted during playback")
     }
 
     private func pointBetween(_ start: CGPoint, _ end: CGPoint, fraction: Double) -> CGPoint {
@@ -618,6 +1305,43 @@ private func replayAcceleration(_ metersPerSecondSquared: Double?) -> String {
     guard let metersPerSecondSquared else { return "Unavailable" }
     if abs(metersPerSecondSquared) < 0.02 * RideAcceleration.gravity { return "Steady" }
     return (metersPerSecondSquared < 0 ? "Braking " : "Speeding up ") + rideAcceleration(metersPerSecondSquared)
+}
+
+/// From meters per second.
+private func mph(_ metersPerSecond: Double) -> Double {
+    metersPerSecond * 3_600 / 1_609.344
+}
+
+private func rideFeet(_ feet: Double) -> String {
+    feet.formatted(.number.precision(.fractionLength(0))) + " ft"
+}
+
+/// A lean as a positive number of degrees.
+private func rideDegrees(_ degrees: Double) -> String {
+    abs(degrees).formatted(.number.precision(.fractionLength(0))) + "°"
+}
+
+/// Colors for music states and playback actions on the graphs.
+private func musicColor(_ name: String) -> Color {
+    switch name {
+    case "Playing": .teal
+    case "Paused": .orange
+    case "Skipped": .red
+    case "Rewound": .purple
+    case "Sought forward": .blue
+    default: .gray.opacity(0.3)
+    }
+}
+
+/// From blue when slow to red at `fraction` 1, the fastest part of the ride.
+private func routeSpeedColor(_ fraction: Double) -> Color {
+    Color(hue: 0.6 * (1 - min(max(fraction, 0), 1)), saturation: 0.85, brightness: 0.9)
+}
+
+/// Orange for braking and teal for speeding up, strongest at 0.3 g or more.
+private func routeAccelerationColor(_ metersPerSecondSquared: Double) -> Color {
+    let strength = min(1, abs(metersPerSecondSquared) / RideAcceleration.hardThreshold)
+    return (metersPerSecondSquared < 0 ? Color.orange : Color.teal).opacity(0.2 + 0.8 * strength)
 }
 
 private func rideTimes(_ count: Int) -> String {

@@ -34,7 +34,9 @@ struct RideDemo {
             } else {
                 time = start
             }
-            ride.append(RidePoint(time: time, latitude: latitude, longitude: longitude, horizontalAccuracy: 4, speed: speed))
+            let altitude = 240 + step * 0.5 + sin(step / 9) * 12
+            ride.append(RidePoint(time: time, latitude: latitude, longitude: longitude, horizontalAccuracy: 4, speed: speed,
+                                  altitude: altitude))
         }
         ride.endedAt = ride.lastRecordedAt
         return ride

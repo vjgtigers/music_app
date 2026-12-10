@@ -91,9 +91,11 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         var accepted = false
         for location in locations {
             let speed = (0...4).contains(location.speedAccuracy) && location.speed >= 0 ? location.speed : nil
+            // A negative vertical accuracy means the altitude is unknown.
+            let altitude = location.verticalAccuracy > 0 && location.verticalAccuracy <= 30 ? location.altitude : nil
             let point = RidePoint(time: location.timestamp, latitude: location.coordinate.latitude,
                                   longitude: location.coordinate.longitude, horizontalAccuracy: location.horizontalAccuracy,
-                                  speed: speed)
+                                  speed: speed, altitude: altitude)
             if ride.append(point) { accepted = true }
         }
         guard accepted else { return }
