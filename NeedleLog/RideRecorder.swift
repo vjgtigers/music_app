@@ -23,9 +23,11 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
     /// Set when a ride starts with the Ride Controls setting on; the Rides screen opens them and clears it.
     /// Kept here because a ride can start before that screen exists, such as from a shortcut.
     @Published var opensRideControls = false
-    /// Counts the Start Ride shortcut's runs. The app shows the Rides tab for each one, so you can see the ride start,
-    /// including a run that launched the app before its tabs existed.
-    @Published private(set) var shortcutStarts = 0
+    /// Counts runs of the Start Ride and Open Ride Controls shortcuts. The app shows the Rides tab for each one,
+    /// so you can see the ride, including a run that launched the app before its tabs existed.
+    @Published private(set) var ridesTabRequests = 0
+    /// Counts runs of the Open Ride Controls shortcut; the Rides screen opens them for each one.
+    @Published private(set) var rideControlsRequests = 0
 
     /// The app's recorder, for the Start Ride shortcut, which runs outside the app's views.
     private(set) static weak var current: RideRecorder?
@@ -63,8 +65,14 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
 
     /// Starts a ride for the Start Ride shortcut and brings up the Rides tab, even when a ride is already going.
     func startFromShortcut() {
-        shortcutStarts += 1
+        ridesTabRequests += 1
         start()
+    }
+
+    /// Brings up the Rides tab and opens Ride Controls, for the Open Ride Controls shortcut.
+    func openRideControlsFromShortcut() {
+        ridesTabRequests += 1
+        rideControlsRequests += 1
     }
 
     func start() {
@@ -339,6 +347,23 @@ struct FinishRideIntent: AppIntent {
 
 /// Siri runs a shortcut only when what's said matches one of its phrases, nearly word for word
 /// unless the build includes flexible-matching assets, so each one lists the likely wordings.
+/// Opens Ride Controls, the very large playback buttons for riding, such as from the Action Button.
+struct OpenRideControlsIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open Ride Controls"
+    static let description = IntentDescription("Opens Ride Controls in Needle Log: very large playback buttons, and Start or Finish Ride.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        // When the shortcut launches the app, its recorder is made a moment later.
+        for _ in 0..<30 where RideRecorder.current == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        RideRecorder.current?.openRideControlsFromShortcut()
+        return .result()
+    }
+}
+
 /// Tells you how the ride being recorded is going, hands-free. It runs without opening the app.
 struct RideStatusIntent: AppIntent {
     static let title: LocalizedStringResource = "Ride Status"
@@ -378,6 +403,17 @@ struct NeedleLogShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Ride Status",
             systemImageName: "speedometer"
+        )
+        AppShortcut(
+            intent: OpenRideControlsIntent(),
+            phrases: [
+                "Open Ride Controls in \(.applicationName)",
+                "Show Ride Controls in \(.applicationName)",
+                "Open Ride Controls with \(.applicationName)",
+                "Ride Controls in \(.applicationName)",
+            ],
+            shortTitle: "Ride Controls",
+            systemImageName: "hand.tap"
         )
         AppShortcut(
             intent: ShuffleSongsIntent(),
@@ -446,6 +482,7 @@ extension NeedleLogShortcuts {
     static let rideExamples = [
         ShortcutPhraseExample(title: "Start Ride", phrase: "Start a ride in Needle Log", systemImage: "location.fill"),
         ShortcutPhraseExample(title: "Ride Status", phrase: "How’s my ride in Needle Log", systemImage: "speedometer"),
+        ShortcutPhraseExample(title: "Ride Controls", phrase: "Open Ride Controls in Needle Log", systemImage: "hand.tap"),
         ShortcutPhraseExample(title: "Finish Ride", phrase: "Finish my ride in Needle Log", systemImage: "flag.checkered"),
     ]
     static let musicExamples = [

@@ -17,6 +17,7 @@ struct RidesView: View {
     @State private var rideToDelete: MotorcycleRide?
     @State private var confirmsFinish = false
     @State private var showsRideControls = false
+    @State private var shownRideControlsRequests = 0
     @State private var rideSearch = ""
     @AppStorage(RideRecorder.keepsScreenOnKey) private var keepsScreenOn = false
     @AppStorage(PlaybackController.announcesSongsKey) private var announcesSongs = false
@@ -178,6 +179,12 @@ struct RidesView: View {
                 guard opens else { return }
                 recorder.opensRideControls = false
                 if recorder.activeRide != nil { showsRideControls = true }
+            }
+            // The Open Ride Controls shortcut, also checked when the screen first appears in case it launched the app.
+            .onChange(of: recorder.rideControlsRequests, initial: true) { _, requests in
+                guard requests > shownRideControlsRequests else { return }
+                shownRideControlsRequests = requests
+                showsRideControls = true
             }
             // A tap you can feel when recording starts and stops.
             .sensoryFeedback(trigger: recorder.activeRide?.id) { old, new in

@@ -140,7 +140,7 @@ private struct MusicTabs: View {
     @State private var showsNowPlaying = false
     @State private var playbackIssue: String?
     @State private var bottomBarHeight: CGFloat = 0
-    @State private var shownShortcutStarts = 0
+    @State private var shownRidesTabRequests = 0
 
     var body: some View {
         ZStack {
@@ -177,10 +177,11 @@ private struct MusicTabs: View {
         .onChange(of: showsRidesTab) { _, visible in
             if !visible && selectedTab == .rides { selectedTab = .playlists }
         }
-        // A ride started from Siri or the Shortcuts app opens on the Rides tab, so you can see it's recording.
-        .onReceive(rides.$shortcutStarts) { starts in
-            guard starts > shownShortcutStarts else { return }
-            shownShortcutStarts = starts
+        // A ride started, or Ride Controls opened, from Siri or the Shortcuts app opens on the Rides tab,
+        // so you can see the ride recording.
+        .onReceive(rides.$ridesTabRequests) { requests in
+            guard requests > shownRidesTabRequests else { return }
+            shownRidesTabRequests = requests
             showRidesPage()
         }
         .onChange(of: playlistPreloadCount, initial: true) { _, count in
