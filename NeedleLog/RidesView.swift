@@ -21,6 +21,7 @@ struct RidesView: View {
     @AppStorage(RideRecorder.keepsScreenOnKey) private var keepsScreenOn = false
     @AppStorage(PlaybackController.announcesSongsKey) private var announcesSongs = false
     @AppStorage(RideRecorder.opensRideControlsKey) private var opensRideControlsOnStart = false
+    @AppStorage(RideRecorder.startsMusicKey) private var startsMusic = false
 
     var body: some View {
         NavigationStack {
@@ -86,6 +87,10 @@ struct RidesView: View {
                         Text("For a phone mounted on the bike. Uses more battery.")
                     }
                     .onChange(of: keepsScreenOn) { _, _ in recorder.updateScreenLock() }
+                    Toggle(isOn: $startsMusic) {
+                        Text("Play Music When Recording Starts")
+                        Text("Carries on with what was paused, or shuffles your library.")
+                    }
                     Toggle(isOn: $announcesSongs) {
                         Text("Announce Songs While Recording")
                         Text("Reads out each new song’s title and artist, with the music lowered for a moment.")

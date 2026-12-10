@@ -148,6 +148,16 @@ final class PlaybackController: ObservableObject {
         Self.current = self
     }
 
+    /// Starts music for a ride that just began: what was paused carries on, or with nothing queued, the library shuffles.
+    func playForRide() {
+        guard !isPlaying else { return }
+        if currentTrack != nil {
+            togglePlayback()
+        } else {
+            shuffleLibrary(favoritesOnly: false)
+        }
+    }
+
     /// Adds the playing song to favorites, for the shortcut. Returns false when nothing is playing or it wasn't saved.
     func favoriteCurrentTrack() -> Bool {
         guard let currentTrack else { return false }

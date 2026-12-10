@@ -10,6 +10,8 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
     static let keepsScreenOnKey = "keepsScreenOnDuringRides"
     /// The setting that opens Ride Controls when recording starts.
     static let opensRideControlsKey = "opensRideControlsOnStart"
+    /// The setting that starts music when recording starts.
+    static let startsMusicKey = "startsMusicWithRides"
 
     @Published private(set) var activeRide: MotorcycleRide?
     @Published private(set) var rides: [MotorcycleRide] = []
@@ -199,6 +201,7 @@ final class RideRecorder: NSObject, ObservableObject, @preconcurrency CLLocation
         lastSave = .now
         activeRide = ride
         opensRideControls = UserDefaults.standard.bool(forKey: Self.opensRideControlsKey)
+        if UserDefaults.standard.bool(forKey: Self.startsMusicKey) { PlaybackController.current?.playForRide() }
         updateScreenLock()
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = true
