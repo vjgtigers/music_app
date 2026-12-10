@@ -123,8 +123,31 @@ private struct DriveFolderView: View {
     @State private var isLoading = false
     @State private var issue: String?
     @State private var search = ""
+    @AppStorage(PinnedDriveFolder.storageKey) private var pinnedData = Data()
 
     private var isComputers: Bool { id == DriveFile.computers.id }
+
+    /// This account's pinned folders, shown at the top of My Drive.
+    private var pinnedFolders: [PinnedDriveFolder] {
+        PinnedDriveFolder.decode(pinnedData).filter { $0.accountID == account.id }
+    }
+
+    private func isPinned(_ folder: DriveFile) -> Bool {
+        pinnedFolders.contains { $0.id == folder.id }
+    }
+
+    private func setPinned(_ folder: DriveFile, _ pinned: Bool) {
+        var all = PinnedDriveFolder.decode(pinnedData).filter { !($0.accountID == account.id && $0.id == folder.id) }
+        if pinned { all.append(PinnedDriveFolder(accountID: account.id, id: folder.id, name: folder.name)) }
+        pinnedData = PinnedDriveFolder.encode(all)
+    }
+
+    private func pinButton(_ folder: DriveFile) -> some View {
+        let pinned = isPinned(folder)
+        return Button(pinned ? "Unpin" : "Pin to My Drive", systemImage: pinned ? "pin.slash" : "pin") {
+            setPinned(folder, !pinned)
+        }
+    }
 
     /// My Drive opens Drive's Computers section from the top of its folder list, once My Drive has loaded.
     private var showsComputers: Bool { id == "root" && files != nil }
@@ -144,6 +167,18 @@ private struct DriveFolderView: View {
             if let issue, files != nil {
                 Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
+            if id == "root" && search.isEmpty && !pinnedFolders.isEmpty {
+                Section("Pinned") {
+                    ForEach(pinnedFolders) { pinned in
+                        let folder = pinned.file
+                        NavigationLink(value: folder) {
+                            Label(pinned.name, systemImage: "pin")
+                        }
+                        .contextMenu { pinButton(folder) }
+                        .swipeActions { pinButton(folder).tint(.orange) }
+                    }
+                }
+            }
             if !folders.isEmpty || (showsComputers && search.isEmpty) {
                 Section("Folders") {
                     if showsComputers && search.isEmpty {
@@ -155,6 +190,8 @@ private struct DriveFolderView: View {
                         NavigationLink(value: folder) {
                             Label(folder.name, systemImage: isComputers ? "laptopcomputer" : "folder")
                         }
+                        .contextMenu { pinButton(folder) }
+                        .swipeActions(edge: .leading) { pinButton(folder).tint(.orange) }
                     }
                 }
             }
@@ -357,4 +394,24 @@ private extension DriveFile {
     /// Opens Drive's Computers section, which has no folder ID of its own. The ID can't match a real Drive ID.
     static let computers = DriveFile(id: "needlelog:computers", name: "Computers",
                                      mimeType: DriveFile.folderMimeType, capabilities: nil)
+}
+
+/// A Drive folder pinned to the top of My Drive, so a favorite folder is a tap away.
+private struct PinnedDriveFolder: Codable, Identifiable {
+    static let storageKey = "pinnedDriveFolders"
+
+    let accountID: String
+    let id: String
+    /// The folder's name when it was pinned.
+    let name: String
+
+    var file: DriveFile { DriveFile(id: id, name: name, mimeType: DriveFile.folderMimeType, capabilities: nil) }
+
+    static func decode(_ data: Data) -> [PinnedDriveFolder] {
+        (try? JSONDecoder().decode([PinnedDriveFolder].self, from: data)) ?? []
+    }
+
+    static func encode(_ folders: [PinnedDriveFolder]) -> Data {
+        (try? JSONEncoder().encode(folders)) ?? Data()
+    }
 }
