@@ -232,6 +232,16 @@ private struct PlayDetailView: View {
                     }
                     LabeledContent("Result", value: result(for: play))
                     LabeledContent("Time played", value: listeningTime(play.secondsListened))
+                    // Rides are listed newest first, and a play overlaps at most one of them.
+                    if let rides = RideRecorder.current?.rides,
+                       let ride = rides.first(where: { !$0.musicTracks(from: [play], through: $0.lastRecordedAt).isEmpty }) {
+                        NavigationLink {
+                            RideDetailView(ride: ride, rides: rides, history: library.snapshot)
+                        } label: {
+                            LabeledContent("During a ride",
+                                           value: ride.name ?? ride.startedAt.formatted(date: .abbreviated, time: .shortened))
+                        }
+                    }
                 }
 
                 if let details = play.details {

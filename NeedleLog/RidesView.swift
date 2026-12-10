@@ -181,7 +181,7 @@ extension RideDetailView: Equatable {
     }
 }
 
-private struct RideDetailView: View {
+struct RideDetailView: View {
     let ride: MotorcycleRide
     let rides: [MotorcycleRide]
     let history: LibrarySnapshot
