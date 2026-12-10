@@ -152,6 +152,7 @@ private struct SongsFolderView: View {
     @ObservedObject var drive: GoogleDriveConnection
     let player: PlaybackController
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var presentsImporter = false
     @State private var importIssue: String?
     @State private var search = ""
@@ -326,6 +327,33 @@ private struct SongsFolderView: View {
         }
     }
 
+    /// Play and Shuffle for an artist's or album's songs, like the ones on a playlist.
+    private func groupPlaybackControls(for queue: [Track]) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Button {
+                if let first = queue.first { player.play(first, in: queue) }
+            } label: {
+                Label("Play", systemImage: "play.fill")
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+
+            Button {
+                let shuffled = queue.shuffled()
+                if let first = shuffled.first { player.play(first, in: shuffled) }
+            } label: {
+                Label("Shuffle", systemImage: "shuffle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+        .controlSize(.large)
+    }
+
     var body: some View {
         let tracks = visibleTracks
         let counts = rankCounts
@@ -335,6 +363,10 @@ private struct SongsFolderView: View {
             if let issue = library.storageIssue {
                 Label(issue, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
+            }
+            if group != nil && !queue.isEmpty {
+                groupPlaybackControls(for: queue)
+                    .listRowSeparator(.hidden)
             }
             ForEach(tracks) { track in
                 let canPlay = track.canPlay(inDriveAccount: drive.account?.id)
